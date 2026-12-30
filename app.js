@@ -11,7 +11,7 @@ const cur = () => S.d[diff], snapStep = () => +$('snap').value ? S.res * 4 / +$(
 // taps: blank marks (f is 9) that wait for the player to choose a fret or a pattern
 const marksOf = D => D.m || (D.m = []), marks = () => marksOf(cur());
 const len = () => S.pad + (buf ? buf.duration : 60);
-const frozen = () => JSON.stringify({ pad: S.pad, tempo: S.tempo, ts: S.ts, events: S.events, charts: S.charts, v: S.v, raw: S.raw, hw: S.hw || null, wham: S.wham || null });
+const frozen = () => JSON.stringify({ pad: S.pad, tempo: S.tempo, ts: S.ts, events: S.events, charts: S.charts, v: S.v, raw: S.raw, hw: S.hw || null, wham: S.wham || null, gtr: S.gtr == null ? null : S.gtr });
 function remember(before) { undo.push(before || frozen()); if (undo.length > 80) undo.shift(); redo = []; }
 function change(fn, mapping = false) { const b = frozen(); fn(); remember(b); refresh(mapping); }
 function travel(from, to) { if (!from.length) return; to.push(frozen()); const sec = now - S.pad; Object.assign(S, JSON.parse(from.pop())); sel.clear(); refresh(); seek(sec + S.pad); }
@@ -706,7 +706,7 @@ async function newSong(blob, name, b, demo) {
 }
 async function openChart(txt, ablob, aname, rest, iniT) {
   const id = ++job; stop(); busy('Opening the chart', 0);
-  try { const s = readChart(txt), b = await whamMix(await decode(ablob), rest); if (id !== job) return; shelve(); reset(); S = Object.assign(blank(), s); S.pad = -(s.offset || 0); buf = b; song = { blob: ablob, name: aname }; isDemo = false; extras = rest; ini = iniT; audioAsIs = /\.(ogg|opus|mp3|wav)$/i.test(aname) && !S.pad; S.pad0 = S.pad; whamRead(); waves = outline(b); if (ini) { const g = k => (ini.match(new RegExp('^\\s*' + k + '\\s*=\\s*(.*)$', 'mi')) || [])[1]; S.title = (g('name') || S.title).trim(); S.artist = (g('artist') || S.artist).trim(); } diff = DIFFS.find(d => S.d[d].n.length) || 'Expert'; refresh(); firstNote(); keepSong(); say(`Added “${S.title || 'Untitled'}” to your songs. Changes save in this browser as you go.`, 6000);
+  try { const s = readChart(txt), b = await whamMix(await decode(ablob), rest, iniT); if (id !== job) return; shelve(); reset(); S = Object.assign(blank(), s); S.pad = -(s.offset || 0); buf = b; song = { blob: ablob, name: aname }; isDemo = false; extras = rest; ini = iniT; audioAsIs = /\.(ogg|opus|mp3|wav)$/i.test(aname) && !S.pad; S.pad0 = S.pad; whamRead(); waves = outline(b); if (ini) { const g = k => (ini.match(new RegExp('^\\s*' + k + '\\s*=\\s*(.*)$', 'mi')) || [])[1]; S.title = (g('name') || S.title).trim(); S.artist = (g('artist') || S.artist).trim(); } diff = DIFFS.find(d => S.d[d].n.length) || 'Expert'; refresh(); firstNote(); keepSong(); say(`Added “${S.title || 'Untitled'}” to your songs. Changes save in this browser as you go.`, 6000);
   } finally { if (id === job) busy(null); }
   const a = await listen(buf, false).catch(() => null); if (id === job && a) { an = a; ui(); draw(); }
 }
@@ -726,15 +726,16 @@ let depth = 0; addEventListener('dragenter', e => { e.preventDefault(); depth++;
 // ---------- saving ----------
 let dl = null; if (window.claude && claude.use) claude.use('downloads').then(d => dl = d).catch(() => { });
 async function folder(progress) {
-  const W = whamPlan(), as = audioAsIs && Math.abs(S.pad) < 1e-6, same = as && !W.remix && (W.own || !W.make), stem = !same && W.make, enc = new TextEncoder(), out = []; let name, data, lead = null;
+  const W = whamPlan(), as = audioAsIs && Math.abs(S.pad) < 1e-6, same = as && !W.remix && (W.own || !W.make || W.add), stem = !same && W.make && !W.add, enc = new TextEncoder(), out = []; let name, data, lead = null;
   if (same) { name = 'song.' + song.name.split('.').pop().toLowerCase(); data = new Uint8Array(await song.blob.arrayBuffer()); }
   else { const n = Math.ceil((buf.duration + S.pad) * 48000), o = new OfflineAudioContext(2, n, 48000), s = o.createBufferSource(); s.buffer = buf; s.connect(o.destination); if (S.pad >= 0) s.start(S.pad); else s.start(0, -S.pad); const r = await o.startRendering(), k = stem ? .4 : 1, put = async (b, n, from) => { const d = await opusBytes(b, p => progress(from + p * (stem ? .3 : 1))); return d ? { name: n + '.opus', data: d } : { name: n + '.wav', data: wavBytes(b) }; }; if (stem) { const g = await whamStems(r, p => progress(p * k)); lead = await put(g, 'guitar', .4); } ({ name, data } = await put(r, 'song', stem ? .7 : 0)); }
+  if (W.add && W.make) { const g = await whamGuitar(p => progress(p * .7)), d = await opusBytes(g, p => progress(.7 + p * .3)); lead = d ? { name: 'guitar.opus', data: d } : { name: 'guitar.wav', data: wavBytes(g) }; }
   const title = S.title.trim() || 'Untitled', artist = S.artist.trim() || 'Unknown Artist', dir = `${artist} - ${title}`.replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/\.+$/, '').trim().slice(0, 100);
   const g = groupsOf(S.d.Expert.n), nps = g.length > 1 ? g.length / Math.max(1, M.sec(g[g.length - 1].t) - M.sec(g[0].t)) : 0, set = { name: title, artist, song_length: Math.round(len() * 1000), diff_guitar: Math.max(0, Math.min(6, Math.round(nps * 1.1))) }; let T = ini && /\[song\]/i.test(ini) ? ini : '[song]\r\ncharter = \r\ngenre = \r\nyear = \r\ndelay = 0\r\n';
   if (S.pad && extras.some(f => /^video\./i.test(f.name))) { const v = +((ini || '').match(/^\s*video_start_time\s*=\s*(-?\d+)/mi) || [])[1] || 0; set.video_start_time = Math.round(v - S.pad * 1000); }
   T = T.replace(/^\s*fret_whammy\s*=.*\r?\n?/mi, ''); if (lead) set.fret_whammy = W.mark; if (ini) delete set.diff_guitar; for (const [k, v] of Object.entries(set)) { const re = new RegExp('^\\s*' + k + '\\s*=.*$', 'mi'); T = re.test(T) ? T.replace(re, () => `${k} = ${v}`) : T.replace(/\[song\][^\n]*\n/i, m => m + `${k} = ${v}\r\n`); }
   out.push({ name: dir + '/notes.chart', data: enc.encode(writeChart({ ...S, d: S.d, title, artist }, name, lead && lead.name)) }, { name: dir + '/song.ini', data: enc.encode(T) }, { name: dir + '/' + name, data }); if (lead) out.push({ name: dir + '/' + lead.name, data: lead.data }); const road = S.hw && typeof highwayFile === 'function' ? await highwayFile() : null; if (road) out.push({ name: dir + '/' + road.name, data: road.data });
-  for (const f of extras) if ((!/^song\./i.test(f.name) || !isA(f)) && !(road && /^highway\./i.test(f.name)) && (same || !W.stems(f))) out.push({ name: dir + '/' + f.name, data: new Uint8Array(await f.arrayBuffer()) }); return { dir, zip: makeZip(out) };
+  for (const f of extras) if ((!/^song\./i.test(f.name) || !isA(f)) && !(road && /^highway\./i.test(f.name)) && (same && !W.mine || !W.stems(f))) out.push({ name: dir + '/' + f.name, data: new Uint8Array(await f.arrayBuffer()) }); return { dir, zip: makeZip(out) };
 }
 $('save').onclick = async () => {
   if (!S || !buf) return; if (!Object.values(S.d).some(d => d.n.length)) return say('Add some notes first'); stop(); busy('Packing the song folder', 0);
@@ -762,7 +763,7 @@ async function loadLib() {
 }
 async function openSaved(id, first) {
   const n = ++job; stop(); busy(first ? 'Opening your last song' : 'Opening the song', 0);
-  try { const [p, g] = await Promise.all([get('p:' + id), get('s:' + id)]); if (!p || !g || !g.blob) throw new Error('That song is missing from this browser.'); const b = await whamMix(await decode(g.blob), g.extras || []); if (n !== job) return true; if (!first) shelve(); reset(); S = Object.assign(blank(), p.S); buf = b; song = { blob: g.blob, name: g.name }; extras = g.extras || []; ini = p.ini; audioAsIs = p.audioAsIs; isDemo = false; sid = id; diff = p.diff || 'Expert'; $('lvl').value = diff; waves = outline(b); put('last', id); refresh(); seek(p.now || 0); songsUi();
+  try { const [p, g] = await Promise.all([get('p:' + id), get('s:' + id)]); if (!p || !g || !g.blob) throw new Error('That song is missing from this browser.'); const b = await whamMix(await decode(g.blob), g.extras || [], p.ini); if (n !== job) return true; if (!first) shelve(); reset(); S = Object.assign(blank(), p.S); buf = b; song = { blob: g.blob, name: g.name }; extras = g.extras || []; ini = p.ini; audioAsIs = p.audioAsIs; isDemo = false; sid = id; diff = p.diff || 'Expert'; $('lvl').value = diff; waves = outline(b); put('last', id); refresh(); seek(p.now || 0); songsUi();
   } finally { if (n === job) busy(null); }
   const a = await listen(buf, false).catch(() => null); if (n === job && a) { an = a; ui(); draw(); } return true;
 }
