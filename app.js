@@ -449,5 +449,5 @@ addEventListener('pagehide', () => { if (kT) keepNow(); }); document.addEventLis
 new ResizeObserver(size).observe($('stage')); document.fonts && document.fonts.ready.then(() => { if (S) { drawOverview(); draw(); } });
 (async () => {
   size(); await idb; if (db) { const y = await get('styles'); if (y) styles = y; await loadLib(); if (job) return; const last = await get('last'), id = lib.some(e => e.id === last) ? last : lib.length ? lib[lib.length - 1].id : null; if (id) try { await openSaved(id, true); return; } catch { job = 0; } }
-  if (job) return; const b = await demoSong(); if (!job) await newSong(null, 'Practice loop', b, true);
+  if (job) return; busy('Getting ready', 0); const b = await demoSong(); if (!job) await newSong(null, 'Practice loop', b, true);
 })().catch(e => { busy(null); say(e.message || 'Something went wrong while starting.'); });
