@@ -4,7 +4,7 @@ Make and edit Clone Hero charts in the browser, on a computer, phone or iPad.
 
 Add a song and Fret writes Easy to Expert guitar notes from the drums and melody. Then drag, hold, add or delete notes, tap your own rhythm with the big button, or let it learn your charting style. "Export for Clone Hero" gives you a zip to unzip into your Clone Hero `Songs` folder.
 
-Drag across the bottom timeline, tap a part's name or right-click it to pick an area, then press **Suggest notes** to flip through new ideas for just that part.
+Drag across the bottom timeline, tap a part's name or right-click it to pick an area, then press **Suggest notes** to flip through new ideas for just that part. **Copy to…** puts that part's notes where it comes back in the song, lined up by ear and adjusted to that spot's drums and singing.
 
 ## Good to know
 

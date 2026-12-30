@@ -384,13 +384,17 @@ $('next').onclick = nextMark; $('untap').onclick = () => { const n = marks().len
 // ---------- picking an area on the timeline, and new notes for it ----------
 let area = null, looping = false; // area: { a, z } in ticks; ideas: { list, i, own, chart, diff, mark } while flipping through suggestions
 const partsOf = () => { const e = S.events.filter(e => e.x.startsWith('section ')).sort((a, b) => a.t - b.t), end = Math.ceil(M.tick(len()) / S.res) * S.res; return e.map((x, i) => ({ a: x.t, z: e[i + 1] ? e[i + 1].t : end, name: x.x.slice(8) })).filter(p => p.z > p.a); };
-function setArea(a, z) { closeIdeas(); area = a == null ? null : { a: Math.max(0, Math.min(a, z)), z: Math.max(a, z) }; if (!area) looping = false; areaUi(); draw(); }
+function setArea(a, z) { closeIdeas(); $('copyTo').hidden = true; area = a == null ? null : { a: Math.max(0, Math.min(a, z)), z: Math.max(a, z) }; if (!area) looping = false; areaUi(); draw(); }
 // Notes for the area, each made a different way. Only ideas that differ from each other and from what is there are kept.
 function ideasFor(a, z) {
   const res = S.res, g = { pad: S.pad, tempo: S.tempo }, own = cur().n, inside = n => n.t >= a && n.t < z, gap = { Expert: .09, Hard: .2, Medium: .36, Easy: .68 }[diff], mine = own.filter(inside), rest = own.filter(n => !inside(n)), out = [], seen = new Set();
   const sign = l => groupsOf(l).map(x => x.t + ':' + x.n.map(n => n.f + (n.l > res / 2 ? 'h' : '')).sort()).join(' ');
   seen.add(sign(mine));
   const add = (name, notes) => { try { const l = tidy(notes().filter(inside).map(n => ({ ...n, l: Math.max(0, Math.min(n.l, z - n.t - res / 8 | 0)) }))), k = sign(l); if (groupsOf(l).length < 2 || seen.has(k)) return; seen.add(k); out.push({ name, notes: l }); } catch (e) { console.warn(name, e); } };
+  if (an) { // a part that sounds like this one and already has notes
+    let best = null; for (const p of others({ a, z })) { if (groupsOf(own.filter(n => n.t >= p.a && n.t < p.z)).length < 4) continue; const l = lineUp(p, { a, z }); if (l.score >= LIKE[0] && (!best || l.score > best.l)) best = { p, l: l.score }; }
+    if (best) add(`Like ${best.p.name}, matched`, () => { const c = copyPart(best.p, { a, z }); return c ? [...mine.filter(n => n.t < c.a || n.t >= c.z), ...c.notes] : []; });
+  }
   if (an) {
     const from = M.sec(a) - S.pad - 20, to = M.sec(z) - S.pad + 20, near = { ...an }; for (const k of ['melody', 'hits', 'kick', 'snare', 'hat']) near[k] = an[k].filter(h => h.t >= from && h.t <= to);
     const auto = o => () => autoChart(near, g, res, { follow: 'both', density: .7, holds: 1, taps: true, ...o }).d[diff].n;
@@ -412,6 +416,73 @@ function ideasFor(a, z) {
   if (mine.length) add('Yours, flipped', () => { const top = diff === 'Easy' ? 2 : diff === 'Medium' ? 3 : 4; return mine.map(n => ({ ...n, f: n.f > 4 ? n.f : Math.max(0, top - n.f) })); });
   return out;
 }
+// ---------- copying a part (say, a chorus) to where it comes back ----------
+// What the song does on every 16th of the grid, so two places can be compared: kick, snare, other hits, singing and its pitch, and the chords.
+let ear = null;
+function listenGrid() {
+  const key = JSON.stringify([S.pad, S.tempo, S.res]); if (ear && ear.an === an && ear.key === key) return ear;
+  const q = S.res / 4, N = Math.ceil(M.tick(len()) / q) + 1, mk = () => new Float32Array(N), ch = { kick: mk(), snare: mk(), hits: mk(), sing: mk() }, pitch = mk(), put = (a, t, s) => { const i = Math.round(M.tick(t + S.pad) / q); if (i >= 0 && i < N) a[i] = Math.max(a[i], Math.min(1.5, s)); };
+  for (const k of ['kick', 'snare', 'hits']) for (const h of an[k]) put(ch[k], h.t, h.s);
+  for (const n of an.melody) { put(ch.sing, n.t, 1); const a = Math.max(0, Math.round(M.tick(n.t + S.pad) / q)), z = Math.min(N, Math.max(a + 1, Math.round(M.tick(n.e + S.pad) / q))); for (let i = a; i < z; i++) pitch[i] = n.p; }
+  const F = an.feats || [], chord = Array.from({ length: N }, (_, i) => F[Math.min(F.length - 1, Math.max(0, Math.floor((M.sec(i * q) - S.pad) * an.featRate)))]);
+  return ear = { an, key, q, N, ch, pitch, chord: F.length ? chord : null };
+}
+// How alike two places sound, 0 to 1. i, j: first 16ths; n: how many.
+function alike(i, j, n) {
+  const { N, ch, pitch, chord } = ear; let s = 0, w = 0; if (i < 0 || j < 0) { const c = Math.max(-i, -j); i += c; j += c; n -= c; } n = Math.min(n, N - i, N - j); if (n < 16) return 0;
+  for (const [k, g] of [['kick', 1], ['snare', 1], ['hits', 1], ['sing', .8]]) { let x = 0, a = 0, b = 0; for (let t = 0; t < n; t++) { const u = ch[k][i + t], v = ch[k][j + t]; x += u * v; a += u * u; b += v * v; } if (a + b < 3) continue; s += g * x / (Math.sqrt(a * b) || 1); w += g; }
+  { let same = 0, on = 0; for (let t = 0; t < n; t++) { const u = pitch[i + t], v = pitch[j + t]; if (!u && !v) continue; on++; if (u && v && Math.abs(u - v) < .8) same++; } if (on > 12) { s += 1.6 * same / on; w += 1.6; } }
+  if (chord) { let x = 0, m = 0; for (let t = 0; t < n; t += 4) { const u = chord[i + t], v = chord[j + t]; let d = 0, a = 0, b = 0; for (let c = 0; c < 12; c++) { d += u[c] * v[c]; a += u[c] * u[c]; b += v[c] * v[c]; } x += Math.max(0, d / (Math.sqrt(a * b) || 1)); m++; } s += 1.6 * Math.max(0, (x / m - .5) * 2); w += 1.6; }
+  return w ? s / w : 0;
+}
+// Where the part from `s` starts inside `d`: tries every beat, because part names are rarely on the exact beat.
+function lineUp(s, d) {
+  const { q } = listenGrid(), i = Math.round(s.a / q), n = Math.round((s.z - s.a) / q), j0 = Math.round(d.a / q), dn = Math.round((d.z - d.a) / q); let best = { score: -1 };
+  for (let k = -64; k <= dn - Math.min(n, dn) + 64; k += 2) { const j = j0 + k, from = Math.max(0, -k), m = Math.min(n, j0 + dn - j) - from; if (m < Math.min(16, n)) continue; const cover = m / Math.min(n, dn), v = alike(i + from, j + from, m), r = v - (k % 16 ? .015 : 0) - (k % 4 ? .05 : 0) - (k ? .01 : 0) - .15 * (1 - Math.min(1, cover)); if (r > best.r || best.score < 0) best = { r, score: v, off: (j - i) * q }; }
+  return best;
+}
+// The notes of part `s`, refitted to what the drums and singing do in part `d`.
+function copyPart(s, d) {
+  const L = lineUp(s, d); if (L.score < 0) return null; const res = S.res, q = res / 4, off = L.off, a = Math.max(d.a, s.a + off), z = Math.min(d.z, s.z + off); if (z - a < res) return null;
+  const G = groupsOf(cur().n.filter(n => n.t >= s.a && n.t < s.z && n.t + off >= a && n.t + off < z)); if (!G.length) return null;
+  const ev = {}; for (const k of ['kick', 'snare', 'hits']) ev[k] = an[k].map(h => ({ t: M.tick(h.t + S.pad), s: h.s })); ev.sing = an.melody.map(n => ({ t: M.tick(n.t + S.pad), e: M.tick(n.e + S.pad), s: 1 }));
+  const near = (k, t, w, min = 0) => { let b = null; const l = ev[k]; let lo = 0, hi = l.length; while (lo < hi) { const c = lo + hi >> 1; if (l[c].t < t - w) lo = c + 1; else hi = c; } for (; lo < l.length && l[lo].t <= t + w; lo++) if (l[lo].s >= min && (!b || Math.abs(l[lo].t - t) < Math.abs(b.t - t))) b = l[lo]; return b; };
+  const tol = t => Math.min(res * .2, .07 * M.bpm(t) / 60 * res), kinds = ['snare', 'kick', 'sing', 'hits'], exact = [], out = []; let moved = 0, dropped = 0, added = 0; const hitBy = { kick: [], snare: [] };
+  for (const g of G) {
+    const t = g.t + off, w = tol(t), on = kinds.filter(k => near(k, g.t, w, .5)); for (const k of ['kick', 'snare']) if (on.includes(k)) hitBy[k].push(g);
+    for (const n of g.n) exact.push({ ...n, t }); let u = t;
+    if (on.length && !on.some(k => near(k, t, w * 1.3))) { // what this note was hitting isn't there: did it move a little, or is it gone?
+      const k = on[0], m = near(k, t, res * .55, .5), v = m && Math.round(m.t / q) * q; if (m && Math.abs(m.t - v) < w && !near(k, m.t - off, w) && !G.some(o => o !== g && Math.abs(o.t + off - v) < q)) { u = v; moved++; }
+      else if (!kinds.some(k => near(k, t, w * 1.3)) && near(k, g.t, w, .8)) { dropped++; continue; }
+    }
+    const sung = near('sing', g.t, res * .3), there = near('sing', u, res * .3); // a held note follows its word if the word is longer or shorter here
+    for (const n of g.n) { let l = n.l; if (l >= res / 2 && sung && there && Math.abs(sung.e - (g.t + l)) < res * .5) { const c = Math.round((there.e - off - sung.e - (u - t)) / q) * q; if (Math.abs(c) >= q && Math.abs(c) <= 2 * res && l + c >= res / 2) l += c; } out.push({ ...n, t: u, l }); }
+  }
+  // drums that only happen here, if the part being copied plays (nearly) every drum of that kind
+  for (const k of ['snare', 'kick']) {
+    const all = ev[k].filter(h => h.t >= s.a && h.t < s.z && h.s >= .6); if (all.length < 4 || hitBy[k].length < .7 * all.length) continue; const fr = new Map(); for (const g of hitBy[k]) { const f = g.n.map(n => n.f).join(); fr.set(f, (fr.get(f) || 0) + 1); } const fs = [...fr].sort((x, y) => y[1] - x[1])[0][0].split(',').map(Number), gap = { Expert: .11, Hard: .2, Medium: .36, Easy: .68 }[diff];
+    for (const h of ev[k]) { const t = Math.round(h.t / q) * q; if (h.t < a || t >= z || h.s < .8 || Math.abs(h.t - t) > tol(t) || near(k, h.t - off, tol(t) * 1.5)) continue; if (out.some(n => Math.abs(M.sec(n.t) - M.sec(t)) < gap - .012 || t > n.t && t <= n.t + n.l)) continue; for (const f of fs) out.push({ t, f, l: 0 }); added++; }
+  }
+  const G2 = groupsOf(tidy(out)); G2.forEach((g, i) => { const was = g.n.some(n => n.l), nx = G2[i + 1]; if (was && nx) for (const n of g.n) { const o = exact.find(e => e.f === n.f && e.t === g.t), lim = nx.t - g.t - res / 8; if (o && n.l > o.l && n.l > lim) n.l = Math.max(o.l, lim | 0); } });
+  const fit = l => tidy(l.filter(n => n.t >= a && n.t < z).map(n => ({ ...n, l: Math.max(0, Math.min(n.l, z - n.t - res / 8 | 0)) })));
+  return { a, z, score: L.score, off, notes: fit(G2.flatMap(g => g.n)), exact: fit(exact), moved, added, dropped };
+}
+const nameAt = r => { let b = null, m = 0; for (const p of partsOf()) { const o = Math.min(p.z, r.z) - Math.max(p.a, r.a); if (o > m) { m = o; b = p; } } return b ? b.name : 'that area'; };
+const others = r => partsOf().filter(p => Math.min(p.z, r.z) - Math.max(p.a, r.a) < .5 * Math.min(p.z - p.a, r.z - r.a));
+const LIKE = [.74, .6];
+function copyMenu() {
+  const box = $('copyTo'); if (!box.hidden) { box.hidden = true; return; } if (!an) return say('Still listening to the song. Try again in a moment.');
+  const from = { ...area }, list = others(from).map(p => ({ p, r: lineUp(from, p).score })).filter(x => x.r >= 0).sort((x, y) => y.r - x.r); if (!list.length) return say('There is no other part to copy to. Add one under Song sections first.');
+  const h = document.createElement('p'); h.textContent = `Copy ${nameAt(from)} to`; box.replaceChildren(h, ...list.map(({ p, r }) => { const b = document.createElement('button'), n = document.createElement('strong'), s = document.createElement('span'), t = Math.round(M.sec(p.a)); n.textContent = p.name; s.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} · ${r >= LIKE[0] ? 'Sounds the same' : r >= LIKE[1] ? 'A bit alike' : 'Sounds different'}`; if (r >= LIKE[0]) b.className = 'same'; b.append(n, s); b.onclick = () => { box.hidden = true; copyInto(from, p); }; return b; })); box.hidden = false; box.scrollTop = 0;
+}
+const tally = c => [c.moved && `${c.moved} moved`, c.added && `${c.added} added`, c.dropped && `${c.dropped} left out`].filter(Boolean).join(', ') || 'fits as it is';
+function copyInto(from, to) {
+  const c = copyPart(from, to), name = nameAt(from); if (!c || !c.exact.length) return say('Those two parts could not be lined up.'); if (src) stop();
+  const same = JSON.stringify(c.notes) === JSON.stringify(c.exact), list = [{ name: `${name}, matched`, notes: c.notes, note: tally(c) }]; if (!same) list.push({ name: `${name}, exact copy`, notes: c.exact, note: 'nothing changed' });
+  setArea(c.a, c.z); startIdeas(list); $('toast').hidden = true;
+}
+$('copy').onclick = copyMenu;
+
 function showIdea(i) {
   const d = area.ideas, n = d.list.length + 1; d.i = (i + n) % n; const D = cur(), { a, z } = area, copy = n => ({ ...n });
   // 0 is always what was there before; the whole visit is one step for Undo
@@ -420,15 +491,18 @@ function showIdea(i) {
 }
 function suggest() {
   if (!area) return; const list = ideasFor(area.a, area.z); if (!list.length) return say(an ? 'Nothing new fits there. Try a longer area.' : 'Still listening to the song. Try again in a moment.');
-  const own = cur().n.map(n => ({ ...n })); remember(); area.ideas = { list, own, i: 0, chart: S.charts[S.v], diff, mark: undo[undo.length - 1] }; showIdea(1); if (!src) seek(M.sec(area.a));
+  startIdeas(list);
+}
+function startIdeas(list) {
+  $('copyTo').hidden = true; const own = cur().n.map(n => ({ ...n })); remember(); area.ideas = { list, own, i: 0, chart: S.charts[S.v], diff, mark: undo[undo.length - 1] }; showIdea(1); if (!src) seek(M.sec(area.a));
 }
 function closeIdeas() { const d = area && area.ideas; if (!d) return; if (!d.i && undo[undo.length - 1] === d.mark) { undo.pop(); $('undo').disabled = !undo.length; } delete area.ideas; }
 // anything else that edits the chart keeps the idea on screen and ends the visit
 function checkIdeas() { const d = area && area.ideas; if (d && (undo[undo.length - 1] !== d.mark || S.charts[S.v] !== d.chart || diff !== d.diff)) { delete area.ideas; areaUi(); } }
 function areaUi() {
   const d = area && area.ideas; $('area').hidden = !area || !!(tline && tline.moved); if (!area) return; for (const b of $('area').querySelectorAll('[data-ideas]')) b.hidden = !!d !== (b.dataset.ideas === 'on');
-  if (d) { $('ideaName').textContent = d.i ? d.list[d.i - 1].name : 'What you had'; $('ideaCount').textContent = d.i ? `Idea ${d.i} of ${d.list.length}` : 'No change'; }
-  $('areaPlay').textContent = src && looping ? 'Stop' : 'Loop'; $('areaClear').disabled = !cur().n.some(n => n.t >= area.a && n.t < area.z);
+  if (d) { $('ideaName').textContent = d.i ? d.list[d.i - 1].name : 'What you had'; $('ideaCount').textContent = d.i ? d.list[d.i - 1].note || `Idea ${d.i} of ${d.list.length}` : 'No change'; }
+  $('areaPlay').textContent = src && looping ? 'Stop' : 'Loop'; $('copy').disabled = $('areaClear').disabled = !cur().n.some(n => n.t >= area.a && n.t < area.z);
 }
 $('suggest').onclick = suggest; $('ideaPrev').onclick = () => area?.ideas && showIdea(area.ideas.i - 1); $('ideaNext').onclick = () => area?.ideas && showIdea(area.ideas.i + 1);
 $('ideaKeep').onclick = () => { const i = area.ideas.i; looping = false; if (src) stop(); setArea(null); say(i ? 'Kept. Undo brings your old notes back.' : 'Left as it was.', 3000); };
@@ -586,7 +660,7 @@ async function listen(b, show) {
 const empty = () => Object.fromEntries(DIFFS.map(d => [d, { n: [], sp: [], m: [] }]));
 // A song can hold several charts. S.d is always the open one.
 const blank = () => Object.defineProperty({ title: '', artist: '', charter: '', res: 192, pad: 0, tempo: [{ t: 0, b: 120 }], ts: [{ t: 0, n: 4 }], events: [], charts: [{ name: 'Chart 1', d: empty() }], v: 0, raw: {} }, 'd', { get() { return this.charts[this.v].d; }, set(d) { this.charts[this.v].d = d; } });
-function reset() { area = null; looping = false; stylePick = null; $('lvl').value = 'Expert'; undo = []; redo = []; sel.clear(); now = 0; an = null; diff = 'Expert'; }
+function reset() { area = null; ear = null; $('copyTo').hidden = true; looping = false; stylePick = null; $('lvl').value = 'Expert'; undo = []; redo = []; sel.clear(); now = 0; an = null; diff = 'Expert'; }
 function firstNote() { const g = groups[0]; seek(g ? Math.max(0, g.s - .15) : 0); }
 async function newSong(blob, name, b, demo) {
   const id = ++job; stop(); busy('Opening the song', 0);

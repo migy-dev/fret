@@ -4,7 +4,7 @@
 <link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Fret"><meta name="theme-color" content="#14171f">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="studio.css?v=11">
+<link rel="stylesheet" href="studio.css?v=12">
 </head><body>
 
 <div id="app" data-view="stage">
@@ -75,9 +75,9 @@
 <label>Snap <select id="snap"><option value="4">1/4</option><option value="8">1/8</option><option value="12">1/12</option><option value="16" selected>1/16</option><option value="24">1/24</option><option value="32">1/32</option><option value="0">Off</option></select></label>
 <label>Zoom <input type="range" id="zoom" min="90" max="700" value="250"></label><label>Song <input type="range" id="vol" min="0" max="100" value="80"></label><label>Note clicks <input type="range" id="clap" min="0" max="100" value="45"></label></div>
 <div id="area" role="group" aria-label="Picked area" hidden>
-<button id="suggest" class="main" data-ideas="off">Suggest notes</button><button id="areaClear" data-ideas="off">Clear notes</button>
+<button id="suggest" class="main" data-ideas="off">Suggest notes</button><button id="copy" data-ideas="off" aria-haspopup="true">Copy to…</button><button id="areaClear" data-ideas="off" aria-label="Clear notes">Clear</button>
 <button id="ideaPrev" data-ideas="on" aria-label="Previous idea">‹</button><p data-ideas="on" aria-live="polite"><strong id="ideaName"></strong><span id="ideaCount"></span></p><button id="ideaNext" data-ideas="on" aria-label="Next idea">›</button>
-<button id="areaPlay">Loop</button><button id="ideaKeep" class="main" data-ideas="on">Keep</button><button id="areaClose" data-ideas="off" aria-label="Close">×</button></div>
+<button id="areaPlay">Loop</button><button id="ideaKeep" class="main" data-ideas="on">Keep</button><button id="areaClose" data-ideas="off" aria-label="Close">×</button><div id="copyTo" role="group" aria-label="Copy to" hidden></div></div>
 <canvas id="ov" aria-label="Whole song. Tap to jump, drag to pick an area, or tap a part's name to pick that part."></canvas></footer>
 </div><div id="cal" hidden><h2>Headphone check</h2><p id="calT"></p><button id="calTap">Start</button><div class="row"><button id="calZ">Remove adjustment</button><button id="calX">Close</button></div></div><div id="toast" hidden role="status"></div>
 <dialog id="guide" aria-labelledby="guideTitle">
@@ -86,11 +86,12 @@
 <li><strong>Choose a song</strong><p>Try the practice loop or choose Add song to generate notes from your own audio. Practice edits disappear when you reload.</p></li>
 <li><strong>Find a section</strong><p>Press Play and click the bottom timeline to jump. Slow down with Speed for tricky passages.</p></li>
 <li><strong>Get new ideas for a part</strong><p>Drag across the bottom timeline, tap a part’s name, or right-click it, then press Suggest notes. Use the arrows to flip through ideas, Loop to hear them, and Keep the one you like.</p></li>
+<li><strong>Copy a chorus</strong><p>Pick the part you like, press Copy to…, and choose where it comes back. Fret lines the two up by ear and adjusts notes where the drums or singing differ.</p></li>
 <li><strong>Line notes up with the sound</strong><p>Drag Sound, Tune or Drums by its name to move that strip next to the chart or on top of it. Tap a name to turn it off or on, and double-tap to put it back.</p></li>
 <li><strong>Edit the chart</strong><p>Choose Draw and press a lane to add a note. Drag up for a sustain. Select moves notes and Erase removes them. Double-tap a note or white bar to delete it. Undo reverses an edit.</p></li>
 <li><strong>Export for Clone Hero</strong><p>Export downloads a ZIP. Unpack it into the game’s Songs folder and scan for songs.</p></li>
 </ol>
 <details><summary>Keyboard shortcuts</summary><dl id="keys"><dt>Space</dt><dd>Play or pause</dd><dt>1 to 5</dt><dd>Add a fret at the line. Works while playing; hold for a held note</dd><dt>0</dt><dd>Open note</dd><dt>T</dt><dd>Tap a blank mark while playing</dd><dt>N</dt><dd>Jump to the next tap</dd><dt>↑ ↓</dt><dd>Step through time</dd><dt>← →</dt><dd>Move the selected note across frets</dd><dt>Shift + click</dt><dd>Select more than one note or tap</dd><dt>Shift + drag</dt><dd>Move the selected ones together, or draw a box on empty space</dd><dt>Shift + arrows</dt><dd>Move everything selected</dd><dt>Double-click</dt><dd>Delete a note or white bar. Right-click works too</dd><dt>Ctrl + C, X, V</dt><dd>Copy, cut, paste at the line</dd><dt>Ctrl + Z, Y</dt><dd>Undo, redo</dd><dt>Ctrl + scroll</dt><dd>Zoom</dd></dl></details>
 </dialog>
-<script src="chart.js?v=8"></script><script src="style.js?v=8"></script><script src="files.js?v=8"></script><script src="app.js?v=12"></script>
+<script src="chart.js?v=8"></script><script src="style.js?v=8"></script><script src="files.js?v=8"></script><script src="app.js?v=13"></script>
 </body></html>
