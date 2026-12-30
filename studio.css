@@ -318,3 +318,16 @@ footer {position:relative}
   #ideaPrev,#ideaNext,#areaClose {width:36px;flex:none}
   #ideaKeep {flex:none!important}
 }
+
+/* Names of the Sound, Tune and Drums strips: drag to move, tap to turn off */
+.strip {position:absolute;z-index:2;top:4px;left:0;min-height:28px;height:28px;padding:0;display:flex;align-items:center;justify-content:center;gap:4px;font-size:12px;overflow:hidden;white-space:nowrap;border-radius:7px;background:#1b2130e6;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;transition:none}
+.strip svg {display:none;flex:none;pointer-events:none}
+.strip span {pointer-events:none}
+.strip.held {cursor:grabbing;border-color:var(--accent);background:#2b4a4b;z-index:3}
+#g-sound {color:#74ecdb}#g-tune {color:#e4eafa}#g-drums {color:#ffd23c}
+.strip[aria-pressed=false] {opacity:.5;text-decoration:line-through}
+@media(max-width:840px) {.strip {height:34px;min-height:34px}.strip svg {display:block}.strip span {display:none}.strip[aria-pressed=false] {opacity:.38}}
+@media(max-width:600px) {
+  .tr label:nth-child(3),.tr label:nth-child(4) {display:grid;gap:0}
+  .tr label:nth-child(3) select,.tr label:nth-child(4) select {width:100%;min-width:0}
+}

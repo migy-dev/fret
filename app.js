@@ -133,7 +133,7 @@ function loop() {
 let W = 0, H = 0, geo = {};
 const yOf = s => geo.line - (s - now) * zoom, secAt = y => now + (geo.line - y) / zoom;
 function size() { const d = Math.min(2, devicePixelRatio || 1); for (const [c, x] of [[cv, cx], [ov, ox]]) { const r = c.getBoundingClientRect(); c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); x.setTransform(d, 0, 0, d, 0, 0); } W = cv.clientWidth; H = cv.clientHeight;
-  const pad = Math.max(74, Math.min(180, W * 0.19)), guide = Math.min(170, W * (W < 520 ? 0.2 : 0.25)), hw = Math.min(460, W - guide - pad - 44), x = Math.round(guide + Math.max(6, (W - guide - pad - 34 - hw) / 2)); $('pad').style.width = pad - 16 + 'px'; $('bars').style.width = pad - 16 + 'px'; geo = { guide, x, w: hw, lane: hw / 5, right: W - pad, line: H - Math.max(70, H * 0.16) }; if (S) { drawOverview(); draw(); } }
+  const pad = Math.max(74, Math.min(180, W * 0.19)), guide = Math.min(170, W * (W < 520 ? 0.2 : 0.25)), hw = Math.min(460, W - guide - pad - 44), x = Math.round(guide + Math.max(6, (W - guide - pad - 34 - hw) / 2)); $('pad').style.width = pad - 16 + 'px'; $('bars').style.width = pad - 16 + 'px'; geo = { guide, x, w: hw, lane: hw / 5, right: W - pad, line: H - Math.max(70, H * 0.16) }; placeGuides(); if (S) { drawOverview(); draw(); } }
 function round(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
 let draw = function () {
   if (!S || !M || !W) return; const { x, w, lane, line, guide } = geo, c = cx, lo = secAt(H + 30), hi = secAt(-30), tLo = Math.max(0, M.tick(lo)), tHi = M.tick(hi);
@@ -178,7 +178,7 @@ let draw = function () {
   if (ghost && !src && tool === 'bar' && !drag) { c.fillStyle = 'rgba(246,237,226,.4)'; round(c, x + 5, yOf(M.sec(ghost.t)) - 5, w - 10, 10, 5); c.fill(); }
   if (ghost && !src && tool === 'draw' && !drag) head(c, ghost.f, yOf(M.sec(ghost.t)), 0, false, .4);
   if (drag && drag.kind === 'box') { c.strokeStyle = '#ffd23c'; c.lineWidth = 1.5; c.fillStyle = 'rgba(255,210,60,.12)'; const y1 = yOf(drag.s1), y2 = yOf(drag.s2), a = Math.min(drag.x1, drag.x2), b = Math.min(y1, y2); c.fillRect(a, b, Math.abs(drag.x2 - drag.x1), Math.abs(y2 - y1)); c.strokeRect(a, b, Math.abs(drag.x2 - drag.x1), Math.abs(y2 - y1)); }
-  const f = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; const label = f(Math.floor(now * 10) / 10) + ' / ' + f(len()).split('.')[0]; if ($('time').textContent !== label) $('time').textContent = label; head2();
+  const f = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; const label = f(Math.floor(now * 10) / 10) + ' / ' + f(len()).split('.')[0]; if ($('time').textContent !== label) $('time').textContent = label;
 }
 function head(c, f, y, kind, on, al) {
   const { x, w, lane } = geo; c.globalAlpha = al;
@@ -187,15 +187,44 @@ function head(c, f, y, kind, on, al) {
   c.fillStyle = kind === 2 ? '#0b0e15' : '#fff'; const q = r * (kind ? .68 : .36); round(c, px - q, y - 7.5, q * 2, 9, 4.5); c.fill(); if (!kind) { c.fillStyle = 'rgba(0,0,0,.35)'; round(c, px - q * .5, y - 5, q, 4, 2); c.fill(); }
   if (on) { c.strokeStyle = '#fff'; c.lineWidth = 3; round(c, px - r - 3, y - 14, r * 2 + 6, 27, 13); c.stroke(); } c.globalAlpha = 1;
 }
-// Left of the neck: the waveform and what the listener heard, so you can see where things are played.
-function drawGuide(lo, hi) {
-  const { guide } = geo, c = cx, half = guide / 2; if (!guide) return; c.fillStyle = '#10131b'; c.fillRect(0, 0, guide, H);
-  if (waves) { const m = half / 2, step = 2; c.fillStyle = '#60daca'; for (let y = 0; y < H; y += step) { const a = Math.floor((secAt(y + step) - S.pad) * waves.r), b = Math.max(a + 1, Math.floor((secAt(y) - S.pad) * waves.r)); let v = 0; for (let i = Math.max(0, a); i < b && i < waves.p.length; i++) v = Math.max(v, waves.p[i]); c.fillRect(m - v * (m - 4), y, v * (m - 4) * 2, step); } }
-  if (an) { const hits = (l, x, w, col, k) => { c.fillStyle = col; for (const h of l) { const s = h.t + S.pad; if (s < lo) continue; if (s > hi) break; if (h.s < k) continue; c.fillRect(x, yOf(s) - 2, w, 4); } };
-    c.fillStyle = '#e4eafa'; for (const n of an.melody) { if (n.t + S.pad > hi) break; if (n.e + S.pad < lo) continue; const y = yOf(n.t + S.pad), px = half + 6 + Math.max(0, Math.min(1, (n.p - 45) / 42)) * (half - 46); round(c, px, yOf(n.e + S.pad), 9, Math.max(4, y - yOf(n.e + S.pad)), 3); c.fill(); }
-    hits(an.kick, guide - 28, 11, '#ff8a5c', .65); hits(an.snare, guide - 14, 11, '#ffd23c', .7); }
+// The Sound, Tune and Drums strips. Each one can be switched off, or dragged by its name to anywhere on the board, even over the chart.
+// at: null = its usual place, 'left' / 'right' = against the chart, or a number = distance from the chart's left edge in chart widths.
+const GUIDES = ['sound', 'tune', 'drums'], guideSet = { sound: { on: true, at: null }, tune: { on: true, at: null }, drums: { on: true, at: null } };
+try { const o = JSON.parse(localStorage.getItem('fret-guides') || '{}'); for (const k of GUIDES) if (o[k]) { guideSet[k].on = o[k].on !== false; const a = o[k].at; guideSet[k].at = a === 'left' || a === 'right' || Number.isFinite(a) ? a : null; } } catch { }
+const keepGuides = () => { try { localStorage.setItem('fret-guides', JSON.stringify(guideSet)); } catch { } };
+let strips = {}, held = null; // strips: where each one is now, { x, w, home, over }
+function placeGuides() {
+  if (!geo.w) return; const { guide, x, w } = geo, part = W < 520 ? [.4, .3, .3] : [.45, .3, .25]; let home = 0, l = x - 3, r = x + w + 34;
+  GUIDES.forEach((k, i) => { strips[k] = { w: guide * part[i], home }; home += guide * part[i]; });
+  // strips set against the same side of the chart stand side by side, except ones that are off
+  for (const k of [...GUIDES].reverse()) { const s = strips[k], g = guideSet[k]; if (g.at === 'left') { s.x = l - s.w; if (g.on) l -= s.w + 2; } }
+  for (const k of GUIDES) { const s = strips[k], g = guideSet[k]; if (g.at === 'right') { s.x = r; if (g.on) r += s.w + 2; } else if (g.at == null) s.x = s.home; else if (g.at !== 'left') s.x = x + g.at * w; }
+  if (held && held.moved) strips[held.k].x = held.x;
+  for (const k of GUIDES) { const s = strips[k], b = $('g-' + k); s.x = Math.max(0, Math.min(W - s.w, s.x)); s.over = s.x + s.w > x + 4 && s.x < x + w - 4; s.bw = Math.max(s.w, 30); s.bx = Math.max(0, Math.min(W - s.bw, s.x + (s.w - s.bw) / 2)); b.style.left = s.bx + 'px'; b.style.width = s.bw + 'px'; b.setAttribute('aria-pressed', guideSet[k].on); b.classList.toggle('held', !!held && held.k === k && held.moved); }
+  // names never cover each other: one that would goes a row lower, the ones that are off first
+  const rows = [], high = $('g-sound').offsetHeight + 4; for (const k of [...GUIDES].sort((a, b) => guideSet[b].on - guideSet[a].on)) { const s = strips[k]; let n = 0; while (rows.some(o => o.n === n && s.bx < o.s.bx + o.s.bw - 7 && s.bx + s.bw > o.s.bx + 7)) n++; rows.push({ n, s }); $('g-' + k).style.top = 4 + n * high + 'px'; }
 }
-function head2() { const { guide } = geo, c = cx; if (guide < 145) return; c.fillStyle = 'rgba(20,24,34,.94)'; c.fillRect(0, 0, guide, 26); c.font = '500 13px "Segoe UI",sans-serif'; c.textAlign = 'center'; c.fillStyle = '#74ecdb'; c.fillText('Sound', guide / 4, 14); c.fillStyle = '#e4eafa'; c.fillText('Tune', guide / 2 + 12, 14); c.fillStyle = '#ffd23c'; c.textAlign = 'right'; c.fillText('Drums', guide - 3, 14); }
+function drawGuide(lo, hi) {
+  const c = cx; if (!strips.sound) return; const show = k => guideSet[k].on; let docked = 0; for (const k of GUIDES) if (show(k) && strips[k].x === strips[k].home) docked = Math.max(docked, strips[k].home + strips[k].w);
+  if (docked) { c.fillStyle = '#10131b'; c.fillRect(0, 0, docked, H); }
+  for (const k of GUIDES) { const s = strips[k]; if (!show(k)) continue; if (s.x !== s.home && !s.over) { c.fillStyle = 'rgba(16,19,27,.88)'; c.fillRect(s.x, 0, s.w, H); }
+    c.save(); c.globalAlpha = s.over ? .62 : 1; const x = s.x, w = s.w;
+    if (k === 'sound' && waves) { const m = x + w / 2, half = w / 2 - 3, step = s.over || s.x !== s.home ? 1 : 2; c.fillStyle = '#60daca'; for (let y = 0; y < H; y += step) { const a = Math.floor((secAt(y + step) - S.pad) * waves.r), b = Math.max(a + 1, Math.floor((secAt(y) - S.pad) * waves.r)); let v = 0; for (let i = Math.max(0, a); i < b && i < waves.p.length; i++) v = Math.max(v, waves.p[i]); c.fillRect(m - v * half, y, v * half * 2, step); }
+      if (an) { c.fillStyle = '#fff'; c.globalAlpha = s.over ? .8 : .75; for (const h of an.hits) { const t = h.t + S.pad; if (t < lo) continue; if (t > hi) break; if (h.s >= .5) c.fillRect(x + 1, yOf(t) - .75, w - 2, 1.5); } } }
+    if (k === 'tune' && an) { const bw = Math.min(9, w * .3); c.fillStyle = '#e4eafa'; for (const n of an.melody) { if (n.t + S.pad > hi) break; if (n.e + S.pad < lo) continue; const y = yOf(n.t + S.pad), top = yOf(n.e + S.pad); round(c, x + 3 + Math.max(0, Math.min(1, (n.p - 45) / 42)) * (w - bw - 6), top, bw, Math.max(4, y - top), 3); c.fill(); } }
+    if (k === 'drums' && an) { const bw = Math.max(6, (w - 9) / 2), hits = (l, px, col, min) => { c.fillStyle = col; for (const h of l) { const t = h.t + S.pad; if (t < lo) continue; if (t > hi) break; if (h.s >= min) c.fillRect(px, yOf(t) - 2, bw, 4); } }; hits(an.kick, x + 3, '#ff8a5c', .65); hits(an.snare, x + 6 + bw, '#ffd23c', .7); }
+    c.restore(); }
+}
+for (const k of GUIDES) {
+  const b = $('g-' + k); let last = 0;
+  const near = x => { const s = strips[k], left = geo.x - 3 - s.w, right = geo.x + geo.w + 34; return Math.abs(x - s.home) < 14 ? null : Math.abs(x - left) < 14 ? 'left' : Math.abs(x - right) < 14 ? 'right' : (x - geo.x) / geo.w; };
+  b.addEventListener('pointerdown', e => { if (e.button || held) return; e.preventDefault(); b.focus({ preventScroll: true }); try { b.setPointerCapture(e.pointerId); } catch { } held = { k, id: e.pointerId, from: e.clientX, x0: strips[k].x, x: strips[k].x, moved: false }; });
+  b.addEventListener('pointermove', e => { if (!held || held.id !== e.pointerId) return; const d = e.clientX - held.from; if (!held.moved && Math.abs(d) < 5) return; held.moved = true; guideSet[k].on = true; held.x = held.x0 + d; guideSet[k].at = near(held.x);
+    if (typeof guideSet[k].at !== 'number') { const m = held.moved; held.moved = false; placeGuides(); held.moved = m; b.classList.add('held'); } else placeGuides(); draw(); });
+  const done = e => { if (!held || held.id !== e.pointerId) return; const m = held.moved; held = null; if (!m && e.type === 'pointerup') { if (e.timeStamp - last < 350) { guideSet[k].at = null; guideSet[k].on = true; last = 0; } else { guideSet[k].on = !guideSet[k].on; last = e.timeStamp; } } keepGuides(); placeGuides(); draw(); };
+  b.addEventListener('pointerup', done); b.addEventListener('pointercancel', done); b.addEventListener('contextmenu', e => e.preventDefault());
+  b.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { guideSet[k].at = (Math.max(0, Math.min(W - strips[k].w, strips[k].x + d * 8)) - geo.x) / geo.w; guideSet[k].on = true; } else if (e.key === 'Enter' || e.key === ' ') { if (e.repeat) return; guideSet[k].on = !guideSet[k].on; } else return; e.preventDefault(); e.stopPropagation(); keepGuides(); placeGuides(); draw(); });
+}
 let ovImg = null, overviewWidth = 0, overviewHeight = 0;
 function drawOverview() {
   const w = ov.clientWidth, h = ov.clientHeight; if (!w || !S) return; const d = Math.min(2, devicePixelRatio || 1); overviewWidth = w; overviewHeight = h; ovImg ||= document.createElement('canvas'); ovImg.width = w * d; ovImg.height = h * d; const c = ovImg.getContext('2d'); c.scale(d, d); c.fillStyle = '#202631'; c.fillRect(0, 0, w, h); const L = len(), X = s => s / L * w;
