@@ -6,6 +6,8 @@ Add a song and Fret writes Easy to Expert guitar notes from the guitar, singing 
 
 Drag across the bottom timeline, tap a part's name or right-click it to pick an area, then press **Suggest notes** to flip through new ideas for just that part. **Copy to…** puts that part's notes where it comes back in the song, lined up by ear and adjusted to that spot's drums and singing.
 
+**Solo** turns an area into a Clone Hero solo section, with a choice of note styles built from what the lead plays there.
+
 ## Good to know
 
 - Everything runs in your browser. Songs are never uploaded, and there is no account.

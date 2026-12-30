@@ -175,6 +175,44 @@ function buildFromRhythm(list, level, an, grid, res, opts) {
   return { d, sections: auto.sections, set: new Set(all.filter(k => k.fs).map(k => k.t)) };
 }
 
+// ---------- solos ----------
+// Notes for a solo between a and z (ticks), several ways. Everything is timed to what the lead plays there.
+function soloIdeas(an, grid, res, a, z) {
+  const M = new TempoMap(grid.tempo, res), S = t => M.sec(t), T = s => M.tick(s + grid.pad), bpm = M.bpm(a), q = res / 4, inA = t => t >= a - q / 2 && t < z - q / 4, rnd = (() => { let x = 7 + a; return () => (x = (x * 16807) % 2147483647) / 2147483647; })();
+  // as fast as is fun to play: the finest grid that stays at or under 10 notes a second
+  const sub = [res / 8, res / 6, res / 4, res / 3, res / 2].find(s => bpm / 60 * res / s <= 10.2) || res / 2;
+  const raw = [...(an.guitar || []).filter(h => h.s >= .45).map(h => ({ t: T(h.t), e: T(h.e), p: h.p, s: h.s, g: 1 })), ...an.melody.map(n => ({ t: T(n.t), e: T(n.e), p: n.p, s: Math.min(1, n.s), m: 1 }))].filter(h => inA(h.t)).sort((x, y) => x.t - y.t);
+  const off = n => raw.reduce((s, h) => s + Math.abs(h.t / n - Math.round(h.t / n)) * n, 0), fine = raw.length > 5 && off(res / 3) < .5 * off(q) ? res / 3 : q, at = new Map();
+  for (const h of raw) { const t = Math.max(a, Math.round(h.t / fine) * fine), o = at.get(t); if (!o) at.set(t, { ...h, t }); else at.set(t, { t, s: Math.max(o.s, h.s) + .2, e: Math.max(o.e, h.e), p: h.m ? h.p : o.p, g: o.g || h.g, m: o.m || h.m }); }
+  const lead = []; for (const h of [...at.values()].sort((x, y) => x.t - y.t)) { const l = lead[lead.length - 1]; if (l && S(h.t) - S(l.t) < .085) { if (h.s > l.s) lead[lead.length - 1] = h; } else if (h.t < z) lead.push(h); }
+  const ps = lead.map(h => h.p).sort((x, y) => x - y), lo = ps[Math.floor(ps.length * .08)] ?? 50, hi = Math.max(lo + 4, ps[Math.floor(ps.length * .92)] ?? 62), high = p => Math.max(0, Math.min(4, (p - lo) / (hi - lo) * 4));
+  const pitchAt = t => { let b = null; for (const h of lead) { if (h.t > t) break; b = h; } return b || lead[0]; }, alive = t => { const h = pitchAt(t); return h && (t <= Math.max(h.e, h.t + res) + q || lead.some(x => x.t > t && x.t - t < res / 2)); }, strong = t => { const h = at.get(Math.round(t / fine) * fine); return h ? h.s : 0; };
+  const fold = f => { f = ((f % 8) + 8) % 8; return f > 4 ? 8 - f : f; }, close = l => { const n = tidy(l.filter(n => n.t >= a && n.t < z).map(n => ({ ...n, l: Math.max(0, Math.min(n.l || 0, z - n.t - res / 8 | 0)) }))); return n; };
+  const last = Math.floor((z - 1) / res) * res, out = [];
+  // 1. every note the lead plays
+  if (lead.length > 5) { const ph = []; const n = lead.map((h, i) => { const nx = lead[i + 1] ? lead[i + 1].t : z, l = Math.min(Math.round(h.e / q) * q, nx - q) - h.t; return { t: h.t, p: h.p, l: l >= res * .7 ? l : 0 }; }); n.forEach((x, i) => { if (i && x.t - n[i - 1].t <= res && ph[ph.length - 1].length < 16) ph[ph.length - 1].push(x); else ph.push([x]); }); ph.forEach(fretByPitch); for (const p of ph) p.forEach((x, i) => { if (i && x.f === p[i - 1].f && Math.round(x.p) !== Math.round(p[i - 1].p)) x.f = fold(x.f + Math.sign(x.p - p[i - 1].p)); }); out.push({ name: 'Follows the lead', n: close(n.map(({ t, f, l }) => ({ t, f, l }))) }); }
+  // runs: one group per beat, turning where the lead turns; `shape` picks the frets of a group
+  const runs = (shape, opt = {}) => { const n = []; let prev = -1, dir = 1; const per = Math.round(res / sub); for (let b = Math.floor(a / res) * res; b < z; b += res) { const h = pitchAt(b), x = pitchAt(b + res), c = h ? high(h.p) : 2, d = x && h ? high(x.p) - c : 0; dir = Math.abs(d) > .4 ? Math.sign(d) : -dir; const fs = shape(Math.round(c), dir, per, Math.round((b - a) / res)); for (let i = 0; i < per; i++) { const t = b + i * sub; if (t < a || t >= z || !alive(t)) continue; let f = fs[i % fs.length]; if (f === prev) f = fold(f + (dir || 1)); if (f === prev) f = f ? f - 1 : 1; n.push({ t, f, l: 0, ...(opt.p ? { p: 1 } : {}) }); prev = f; } } return n; };
+  const finish = n => { const e = n.filter(x => x.t < last), f = n.find(x => x.t === last); return [...e, { t: last, f: f ? f.f : 4, l: z - last - res / 8 }]; }; // land on a held note
+  out.push({ name: 'Shred runs', n: close(finish(runs((c, d, k) => { const s = d > 0 ? Math.min(c, 4 - Math.min(3, k - 1)) : Math.max(c, Math.min(3, k - 1)); return Array.from({ length: k }, (_, i) => fold(s + d * i)); }))) });
+  out.push({ name: 'Two-hand tapping', n: close(finish(runs((c, d, k, b) => { const w = [[0, 2, 4, 2], [1, 3, 4, 3], [0, 1, 4, 1], [0, 3, 4, 3]][(Math.floor(b / 2) + (c > 2 ? 1 : 0)) % 4]; return k % 3 ? w : (d > 0 ? [w[0], w[1], w[2]] : [w[2], w[1], w[0]]); }, { p: 1 }))) });
+  // 3. climb for most of a bar, then let the top note ring
+  { const n = runs((c, d, k, b) => Array.from({ length: k }, (_, i) => fold(Math.floor(b % 4) * (k > 3 ? 2 : 1) + i))), bar = 4 * res, up = Math.round(res / sub) % 3 ? 2.5 * res : 8 / 3 * res, o0 = Math.floor(a / res) * res, o = []; for (const x of n) { const w = (x.t - o0) % bar; if (w < up - 1) o.push(x); } for (let b = o0; b < z; b += bar) { const t = b + up; if (t >= a && t < z - q) { const y = o.filter(x => x.t < t).pop(), h = pitchAt(t), f = h ? Math.max(2, Math.round(high(h.p))) : 4; o.push({ t, f: y && y.f === f ? (f === 4 ? 3 : f + 1) : f, l: Math.min(bar + b, z) - t - q }); } } out.push({ name: 'Climb and hold', n: close(o) }); }
+  // 4. chord hits where the lead is loudest, quick licks in between
+  { const top = lead.map(h => h.s).sort((x, y) => y - x)[Math.floor(lead.length * .3)] ?? 9, r = runs((c, d, k) => Array.from({ length: k }, (_, i) => fold(c + d * i))), o = [], hit = lead.filter(h => h.s >= top && h.t % (res / 2) === 0); let used = -1e9; for (const h of hit) { if (h.t - used < res) continue; const f = Math.min(3, Math.round(high(h.p) * .75)); o.push({ t: h.t, f, l: 0 }, { t: h.t, f: f < 3 ? f + (rnd() < .4 ? 2 : 1) : 4, l: 0 }); used = h.t; } const c = o.map(x => x.t); for (const x of r) if (!c.some(t => x.t > t - q && x.t < t + res * .5)) o.push(x); if (hit.length > 1) out.push({ name: 'Chords and licks', n: close(finish(o)) }); }
+  // 5. trills that move with the tune
+  out.push({ name: 'Trills', n: close(finish(runs((c, d, k, b) => { const s = Math.max(0, Math.min(3, c - (d < 0 ? 1 : 0))); return b % 4 === 3 ? Array.from({ length: k }, (_, i) => fold(s + i)) : Array.from({ length: k }, (_, i) => s + i % 2); }))) });
+  return out.filter(x => groupsOf(x.n).length > 3).map(x => ({ name: x.name, speed: x.n.length / Math.max(.1, S(z) - S(a)), d: { Expert: { n: x.n }, ...easier({ n: x.n, sp: [] }, M, res) } }));
+}
+// The stretch that most sounds like an instrumental lead: busy guitar, little singing on top. Returns { a, z } or null.
+function soloSpot(an, grid, res, skip) {
+  const M = new TempoMap(grid.tempo, res), bar = 4 * res, T = s => M.tick(s + grid.pad), n = Math.floor(T(an.dur) / bar), g = new Array(n).fill(0), v = new Array(n).fill(0), hits = (an.guitar || []).filter(h => h.s >= .6);
+  for (const h of hits) { const b = Math.floor(T(h.t) / bar); if (b >= 0 && b < n) g[b] += h.s; }
+  let i = 0; for (const m of an.melody) { while (i < hits.length - 1 && hits[i].t < m.t - .06) i++; const own = hits[i] && Math.abs(hits[i].t - m.t) < .06, x = T(m.t), y = T(m.e); for (let b = Math.floor(x / bar); b <= Math.floor(y / bar) && b < n; b++) if (b >= 0) v[b] += Math.max(0, Math.min(y, (b + 1) * bar) - Math.max(x, b * bar)) / bar * (own ? -.25 : 1); }
+  const ref = [...g].sort((x, y) => x - y)[Math.floor(n * .85)] || 1; let best = null; for (const w of [8, 4]) for (let b = 2; b + w < n; b++) { const a = b * bar, z = (b + w) * bar; if (skip.some(s => s.t < z && s.t + s.l > a)) continue; let s = 0, low = 9; for (let k = b; k < b + w; k++) { const x = Math.min(1.2, g[k] / ref) - 1.3 * v[k]; s += x; low = Math.min(low, x); } s = s / w + .25 * Math.min(0, low) + (w === 8 ? .05 : 0) + (b > n * .45 ? .08 : 0) + (b % 4 === 2 % 4 ? 0 : 0); if (g[b] < .3 * ref) s -= .3; if (!best || s > best.s) best = { a, z, s }; }
+  return best;
+}
+
 // One difficulty made a little easier or harder. D: { n, sp }; more: note lists to take extra notes from, best first.
 // Changes are spread over the song, so no single part turns into a wall of notes or an empty hole.
 function relevel(D, up, { M, res, level, more, an, pad }) {
@@ -221,6 +259,7 @@ function writeChart(S, stream) {
   for (const d of DIFFS) { const D = S.d[d]; if (!D || !D.n.length) continue; const a = [];
     for (const g of groupsOf(D.n)) { for (const n of g.n) a.push([g.t, 1, `${g.t} = N ${n.f} ${n.l}`]); if (g.n.some(n => n.h)) a.push([g.t, 2, `${g.t} = N 5 0`]); if (g.n.some(n => n.p)) a.push([g.t, 3, `${g.t} = N 6 0`]); }
     for (const s of D.sp) a.push([s.t, 0, `${s.t} = S 2 ${s.l}`]);
+    for (const x of D.solo || []) { const g = D.n.filter(n => n.t >= x.t && n.t < x.t + x.l); if (!g.length) continue; const t = g.map(n => n.t); a.push([Math.min(...t), 4, `${Math.min(...t)} = E solo`], [Math.max(...t), 5, `${Math.max(...t)} = E soloend`]); }
     sec(TRACK(d), a.sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2])); }
   for (const [k, a] of Object.entries(S.raw || {})) sec(k, a);
   return L.join('\r\n') + '\r\n';
@@ -234,7 +273,8 @@ function readChart(txt) {
     if (name === 'Song') for (const l of lines) { const k = l.match(/^(\w+)\s*=\s*"?(.*?)"?$/); if (!k) continue; if (k[1] === 'Name') S.title = k[2]; if (k[1] === 'Artist') S.artist = k[2]; if (k[1] === 'Charter') S.charter = k[2]; if (k[1] === 'Resolution') S.res = +k[2] || 192; if (k[1] === 'Offset') S.offset = +k[2] || 0; }
     else if (name === 'SyncTrack') for (const l of lines) { let k = l.match(/^(\d+)\s*=\s*B\s+(\d+)/); if (k) S.tempo.push({ t: +k[1], b: k[2] / 1000 }); k = l.match(/^(\d+)\s*=\s*TS\s+(\d+)(?:\s+(\d+))?/); if (k) S.ts.push({ t: +k[1], n: +k[2], d: k[3] ? 2 ** k[3] : 4 }); }
     else if (name === 'Events') for (const l of lines) { const k = l.match(/^(\d+)\s*=\s*E\s+"?(.*?)"?$/); if (k) S.events.push({ t: +k[1], x: k[2].replace(/^\[(section .*)\]$/, '$1') }); }
-    else if (diff) { const D = S.d[diff], h = new Set(), p = new Set(); for (const l of lines) { let k = l.match(/^(\d+)\s*=\s*N\s+(\d+)\s+(\d+)/); if (k) { const f = +k[2]; if (f === 5) h.add(+k[1]); else if (f === 6) p.add(+k[1]); else if (f < 5 || f === 7) D.n.push({ t: +k[1], f, l: +k[3] }); } k = l.match(/^(\d+)\s*=\s*S\s+2\s+(\d+)/); if (k) D.sp.push({ t: +k[1], l: +k[2] }); } for (const n of D.n) { if (h.has(n.t)) n.h = 1; if (p.has(n.t)) n.p = 1; } sortNotes(D.n); }
+    else if (diff) { const D = S.d[diff], h = new Set(), p = new Set(); let open = null; for (const [t, x] of lines.map(l => l.match(/^(\d+)\s*=\s*E\s+"?(solo|soloend)"?$/)).filter(Boolean).map(k => [+k[1], k[2]]).sort((a, b) => a[0] - b[0])) { if (x === 'solo') { if (open == null) open = t; } else if (open != null) { (D.solo = D.solo || []).push({ t: open, l: t - open + 1 }); open = null; } }
+      for (const l of lines) { let k = l.match(/^(\d+)\s*=\s*N\s+(\d+)\s+(\d+)/); if (k) { const f = +k[2]; if (f === 5) h.add(+k[1]); else if (f === 6) p.add(+k[1]); else if (f < 5 || f === 7) D.n.push({ t: +k[1], f, l: +k[3] }); } k = l.match(/^(\d+)\s*=\s*S\s+2\s+(\d+)/); if (k) D.sp.push({ t: +k[1], l: +k[2] }); } for (const n of D.n) { if (h.has(n.t)) n.h = 1; if (p.has(n.t)) n.p = 1; } sortNotes(D.n); }
     else S.raw[name] = lines;
   }
   if (!any) throw new Error('That .chart file could not be read.');

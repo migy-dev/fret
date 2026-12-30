@@ -147,6 +147,7 @@ let draw = function () {
   }
   c.fillStyle = '#383f50';
   c.fillRect(x + w, 0, 1, H);
+  for (const s of solosNow()) { const a = Math.min(H + 5, yOf(M.sec(s.t))), b = Math.max(-5, yOf(M.sec(s.t + s.l))); if (a < 0 || b > H) continue; c.fillStyle = 'rgba(255,122,214,.09)'; c.fillRect(x, b, w, a - b); c.fillStyle = '#ff8fd8'; c.fillRect(x - 5, b, 3, a - b); c.fillRect(x + w + 2, b, 3, a - b); c.font = '700 15px "Segoe UI",sans-serif'; c.textAlign = 'left'; c.fillText('SOLO', x + w + 9, Math.max(b + 18, Math.min(a - 6, H * .3))); }
   for (const s of cur().sp) { const a = yOf(M.sec(s.t)), b = yOf(M.sec(s.t + s.l)); if (a < -20 || b > H + 20) continue; c.fillStyle = 'rgba(120,215,255,.11)'; c.fillRect(x, b - 9, w, a - b + 18); c.fillStyle = '#9fe3ff'; c.fillRect(x, b - 9, 4, a - b + 18); c.fillRect(x + w - 4, b - 9, 4, a - b + 18); }
   if (area) { const a = Math.min(H, yOf(M.sec(area.a))), b = Math.max(0, yOf(M.sec(area.z))); if (a > 0 && b < H) { c.fillStyle = 'rgba(113,239,207,.09)'; c.fillRect(x, b, w, a - b); c.fillStyle = '#71efcf'; for (const y of [yOf(M.sec(area.a)), yOf(M.sec(area.z))]) c.fillRect(x - 6, y - 1, w + 12, 2); } }
   // frets: bars, beats, snap lines
@@ -230,6 +231,7 @@ let ovImg = null, overviewWidth = 0, overviewHeight = 0;
 function drawOverview() {
   const w = ov.clientWidth, h = ov.clientHeight; if (!w || !S) return; const d = Math.min(2, devicePixelRatio || 1); overviewWidth = w; overviewHeight = h; ovImg ||= document.createElement('canvas'); ovImg.width = w * d; ovImg.height = h * d; const c = ovImg.getContext('2d'); c.scale(d, d); c.fillStyle = '#202631'; c.fillRect(0, 0, w, h); const L = len(), X = s => s / L * w;
   if (waves) { c.fillStyle = '#426e78'; for (let i = 0; i < w; i++) { const a = Math.floor((i / w * L - S.pad) * waves.r), b = Math.floor(((i + 1) / w * L - S.pad) * waves.r) + 1; let v = 0; for (let k = Math.max(0, a); k < b && k < waves.p.length; k++) v = Math.max(v, waves.p[k]); c.fillRect(i, h * .66 - v * h * .3, 1, v * h * .6); } }
+  for (const s of solosNow()) { const a = X(M.sec(s.t)), w = Math.max(3, X(M.sec(s.t + s.l)) - a); c.fillStyle = 'rgba(255,122,214,.3)'; c.fillRect(a, 18, w, h); c.fillStyle = '#ff8fd8'; c.fillRect(a, 18, w, 3); }
   for (const s of cur().sp) { c.fillStyle = 'rgba(120,215,255,.35)'; c.fillRect(X(M.sec(s.t)), 18, Math.max(2, X(M.sec(s.t + s.l)) - X(M.sec(s.t))), h); }
   for (const n of cur().n) { const f = n.f === 7 ? 2 : n.f; c.fillStyle = n.f === 7 ? OPEN : COL[f]; const a = X(M.sec(n.t)); c.fillRect(a, 21 + f * (h - 25) / 5, Math.max(1.5, X(M.sec(n.t + n.l)) - a), 4); }
   c.fillStyle = '#e4eafa'; for (const k of marks()) c.fillRect(X(M.sec(k.t)), h - 5, 2, 5);
@@ -373,7 +375,7 @@ function fill(name, own) {
   say(`${own ? 'Your pattern' : name} is on ${list.length} note${list.length > 1 ? 's' : ''}${gone ? `, replacing ${gone} old one${gone > 1 ? 's' : ''}` : ''}. Pick another to swap it.`);
 }
 function tapUi() {
-  chartUi(); styleUi(); const n = marks().length, T = target(); $('padT').textContent = src ? 'Tap' : 'Play and tap'; areaUi(); $('tapT').textContent = T.list.length ? `Pattern goes on ${T.text}.${n && T.list.length !== n ? ` ${n} tap${n > 1 ? 's' : ''} waiting.` : ''}` : 'Play the song and press Tap (or T) wherever a note should go. Hold it for a held note. Or press Add white bars and place them on the board yourself.';
+  chartUi(); styleUi(); soloUi(); const n = marks().length, T = target(); $('padT').textContent = src ? 'Tap' : 'Play and tap'; areaUi(); $('tapT').textContent = T.list.length ? `Pattern goes on ${T.text}.${n && T.list.length !== n ? ` ${n} tap${n > 1 ? 's' : ''} waiting.` : ''}` : 'Play the song and press Tap (or T) wherever a note should go. Hold it for a held note. Or press Add white bars and place them on the board yourself.';
   document.querySelectorAll('#pats button').forEach(b => b.disabled = !T.list.length || b.dataset.p === 'Follow the tune' && !an); $('ownB').disabled = !T.list.length; $('next').disabled = $('untap').disabled = !n; document.querySelectorAll('#from button').forEach((b, i) => b.setAttribute('aria-pressed', i === startF));
 }
 $('from').innerHTML = NAMES.map((n, i) => `<button aria-label="Start on ${n}" title="${n}" data-i="${i}" style="background:${COL[i]}"></button>`).join(''); $('pats').innerHTML = Object.keys(PATTERNS).map(p => `<button data-p="${p}">${p}</button>`).join('');
@@ -487,17 +489,32 @@ function copyInto(from, to) {
 $('copy').onclick = copyMenu;
 
 function showIdea(i) {
-  const d = area.ideas, n = d.list.length + 1; d.i = (i + n) % n; const D = cur(), { a, z } = area, copy = n => ({ ...n });
+  const d = area.ideas, n = d.list.length + 1; d.i = (i + n) % n; const { a, z } = area, it = d.list[d.i - 1], copy = n => ({ ...n });
   // 0 is always what was there before; the whole visit is one step for Undo
-  if (!d.i) D.n = d.own.map(copy); else D.n = [...d.own.filter(n => n.t < a || n.t >= z).map(n => n.t < a && n.t + n.l > a ? { ...n, l: Math.max(0, a - n.t - S.res / 8 | 0) } : copy(n)), ...d.list[d.i - 1].notes.map(copy)];
+  const put = (D, own, notes) => { D.n = notes ? [...own.filter(n => n.t < a || n.t >= z).map(n => n.t < a && n.t + n.l > a ? { ...n, l: Math.max(0, a - n.t - S.res / 8 | 0) } : copy(n)), ...notes.map(copy)] : own.map(copy); };
+  if (d.all) for (const k of DIFFS) { const o = d.all[k]; if (!o.n.length && k !== diff) continue; put(S.d[k], o.n, it && it.all[k]); S.d[k].solo = it ? [...o.solo, { t: a, l: z - a }].sort((x, y) => x.t - y.t) : o.solo.map(copy); }
+  else put(cur(), d.own, it && it.notes);
   sel.clear(); refresh(); if (src) { nextG = groups.findIndex(g => g.s > now + .02); if (nextG < 0) nextG = groups.length; } areaUi();
 }
+// ---------- solos: Clone Hero shows a live percentage and gives bonus points for them ----------
+const solosNow = () => cur().solo || [], soloHere = () => area && solosNow().filter(s => s.t < area.z && s.t + s.l > area.a);
+function makeSolo() {
+  if (!area) return; const old = soloHere(); if (old.length) { change(() => { for (const k of DIFFS) if (S.d[k].solo) S.d[k].solo = S.d[k].solo.filter(s => !(s.t < area.z && s.t + s.l > area.a)); }); areaUi(); return say('Not a solo any more. The notes are still there.', 3500); }
+  if (!an) return say('Still listening to the song. Try again in a moment.'); const { a, z } = area, sec = M.sec(z) - M.sec(a); if (sec < 2) return say('Pick a longer area for a solo, a bar or more.');
+  const mine = Object.fromEntries(DIFFS.map(k => [k, S.d[k].n.filter(n => n.t >= a && n.t < z)])), list = soloIdeas(an, { pad: S.pad, tempo: S.tempo }, S.res, a, z).map(x => ({ name: x.name, note: `${groupsOf(x.d[diff].n).length} notes`, all: Object.fromEntries(DIFFS.map(k => [k, x.d[k].n])) }));
+  if (groupsOf(mine[diff]).length > 3) list.push({ name: 'Your notes, as a solo', note: 'nothing changed', all: mine }); if (!list.length) return say('There is not enough playing there for a solo. Try another area.');
+  startIdeas(list, true); if (!src) seek(M.sec(a));
+}
+$('solo').onclick = makeSolo;
+$('soloFind').onclick = () => { if (!an) return; const b = soloSpot(an, { pad: S.pad, tempo: S.tempo }, S.res, solosNow()); if (!b) return say('No room left for another solo.'); if (src) stop(); $('app').dataset.view === undefined || document.querySelector('[data-show=stage]')?.click(); setArea(b.a, b.z); seek(M.sec(b.a)); say('This is where the guitar leads the most. Drag the edges to change it, then press Solo.', 6000); };
+function soloUi() { const l = solosNow(); $('soloFind').disabled = !an; $('soloT').textContent = l.length ? `${l.length} solo${l.length > 1 ? 's' : ''} on ${diff}. Tap Solo on the timeline to pick one.` : 'Pick an area on the bottom timeline and press Solo, or let Fret find a spot.'; }
+
 function suggest() {
   if (!area) return; const list = ideasFor(area.a, area.z); if (!list.length) return say(an ? 'Nothing new fits there. Try a longer area.' : 'Still listening to the song. Try again in a moment.');
   startIdeas(list);
 }
-function startIdeas(list) {
-  $('copyTo').hidden = true; const own = cur().n.map(n => ({ ...n })); remember(); area.ideas = { list, own, i: 0, chart: S.charts[S.v], diff, mark: undo[undo.length - 1] }; showIdea(1); if (!src) seek(M.sec(area.a));
+function startIdeas(list, everywhere) {
+  $('copyTo').hidden = true; $('toast').hidden = true; const own = cur().n.map(n => ({ ...n })); remember(); area.ideas = { list, own, ...(everywhere ? { all: Object.fromEntries(DIFFS.map(k => [k, { n: S.d[k].n.map(n => ({ ...n })), solo: (S.d[k].solo || []).map(x => ({ ...x })) }])) } : {}), i: 0, chart: S.charts[S.v], diff, mark: undo[undo.length - 1] }; showIdea(1); if (!src) seek(M.sec(area.a));
 }
 function closeIdeas() { const d = area && area.ideas; if (!d) return; if (!d.i && undo[undo.length - 1] === d.mark) { undo.pop(); $('undo').disabled = !undo.length; } delete area.ideas; }
 // anything else that edits the chart keeps the idea on screen and ends the visit
@@ -505,10 +522,10 @@ function checkIdeas() { const d = area && area.ideas; if (d && (undo[undo.length
 function areaUi() {
   const d = area && area.ideas; $('area').hidden = !area || !!(tline && tline.moved); if (!area) return; for (const b of $('area').querySelectorAll('[data-ideas]')) b.hidden = !!d !== (b.dataset.ideas === 'on');
   if (d) { $('ideaName').textContent = d.i ? d.list[d.i - 1].name : 'What you had'; $('ideaCount').textContent = d.i ? d.list[d.i - 1].note || `Idea ${d.i} of ${d.list.length}` : 'No change'; }
-  $('areaPlay').textContent = src && looping ? 'Stop' : 'Loop'; $('copy').disabled = $('areaClear').disabled = !cur().n.some(n => n.t >= area.a && n.t < area.z);
+  { const on = soloHere().length > 0; if ($('solo').dataset.on !== String(on)) { $('solo').dataset.on = on; $('solo').innerHTML = on ? '<span class="wide">Remove solo</span><span class="thin">Unsolo</span>' : 'Solo'; } $('solo').setAttribute('aria-label', on ? 'Remove solo' : 'Make a solo'); } $('areaPlay').textContent = src && looping ? 'Stop' : 'Loop'; $('copy').disabled = $('areaClear').disabled = !cur().n.some(n => n.t >= area.a && n.t < area.z);
 }
 $('suggest').onclick = suggest; $('ideaPrev').onclick = () => area?.ideas && showIdea(area.ideas.i - 1); $('ideaNext').onclick = () => area?.ideas && showIdea(area.ideas.i + 1);
-$('ideaKeep').onclick = () => { const i = area.ideas.i; looping = false; if (src) stop(); setArea(null); say(i ? 'Kept. Undo brings your old notes back.' : 'Left as it was.', 3000); };
+$('ideaKeep').onclick = () => { const i = area.ideas.i, all = area.ideas.all; looping = false; if (src) stop(); setArea(null); say(i && all ? 'Solo kept on every difficulty. Undo takes it back out.' : i ? 'Kept. Undo brings your old notes back.' : 'Left as it was.', 3000); };
 $('areaClose').onclick = () => { if (looping && src) stop(); setArea(null); };
 $('areaPlay').onclick = async () => { if (src && looping) { stop(); return; } if (src) stop(); now = M.sec(area.a); looping = true; await play(); areaUi(); };
 $('areaClear').onclick = () => { const { a, z } = area; change(() => wipe(cur().n.filter(n => n.t >= a && n.t < z))); say('Cleared that area. Undo brings it back.', 3000); };
@@ -531,7 +548,7 @@ let tline = null;
     if (tline.kind === 'scrub') return seek(sec(p.x)); const b = beat(p.x); if (b === tline.fixed) return; const a = Math.min(b, tline.fixed), z = Math.max(b, tline.fixed); if (!area || area.a !== a || area.z !== z) setArea(a, z);
   });
   const done = e => { if (!tline || e.pointerId !== tline.id) return; const l = tline, p = at(e); tline = null; if (e.type === 'pointercancel') return areaUi();
-    if (!l.moved) { if (l.label) { setArea(l.label.a, l.label.z); seek(M.sec(l.label.a)); } else { const s = sec(p.x), t = M.tick(s); if (area && (t < area.a || t >= area.z)) setArea(null); seek(s); } }
+    if (!l.moved) { if (l.label) { setArea(l.label.a, l.label.z); seek(M.sec(l.label.a)); } else { const s = sec(p.x), t = M.tick(s), o = solosNow().find(o => t >= o.t && t < o.t + o.l); if (o && !area) setArea(o.t, o.t + o.l); if (area && (t < area.a || t >= area.z)) setArea(null); seek(s); } }
     else if (l.kind !== 'scrub' && area && !src) seek(M.sec(area.a)); areaUi(); };
   ov.addEventListener('pointerup', done); ov.addEventListener('pointercancel', done);
 }
@@ -554,7 +571,7 @@ const calUi = () => { $('calNow').textContent = lag ? `This device is adjusted b
 // ---------- sending a chart to another device ----------
 const pipe = async (u, T) => new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new T('deflate-raw'))).arrayBuffer());
 async function makeCode() {
-  const d = {}; for (const k of DIFFS) { const D = S.d[k], m = marksOf(D); if (D.n.length || m.length) d[k] = { n: D.n.map(n => [n.t, n.f, n.l, (n.h ? 1 : 0) + (n.p ? 2 : 0)]), s: D.sp.map(x => [x.t, x.l]), m: m.map(x => [x.t, x.l]) }; }
+  const d = {}; for (const k of DIFFS) { const D = S.d[k], m = marksOf(D); if (D.n.length || m.length) d[k] = { n: D.n.map(n => [n.t, n.f, n.l, (n.h ? 1 : 0) + (n.p ? 2 : 0)]), s: D.sp.map(x => [x.t, x.l]), ...(D.solo && D.solo.length ? { o: D.solo.map(x => [x.t, x.l]) } : {}), m: m.map(x => [x.t, x.l]) }; }
   const u = await pipe(new TextEncoder().encode(JSON.stringify({ v: 1, title: S.title, dur: buf.duration, pad: S.pad, res: S.res, tempo: S.tempo.map(x => [x.t, x.b]), name: S.charts[S.v].name, own: S.charts[S.v].own ? 1 : 0, d })), CompressionStream); let b = ''; for (let i = 0; i < u.length; i += 4096) b += String.fromCharCode(...u.subarray(i, i + 4096)); return 'FRET1:' + btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 async function readCode(txt) {
@@ -565,7 +582,7 @@ async function readCode(txt) {
   const res = num(j.res, 24, 9600), T = list(j.tempo).map(x => ({ t: num(x[0], 0, big), b: num(x[1], 10, 1000) })); if (!T.length || T[0].t) throw new Error('That code has a chart Fret can’t read.'); const O = new TempoMap(T, res), pad = num(j.pad, -1e4, 1e4);
   const same = res === S.res && Math.abs(pad - S.pad) < .0005 && JSON.stringify(T) === JSON.stringify(S.tempo.map(x => ({ t: x.t, b: x.b }))), q = S.res / 12, mv = t => { if (same) return t; const x = M.tick(O.sec(t) - pad + S.pad), k = Math.round(x / q) * q; return Math.max(0, Math.round(Math.abs(M.sec(k) - M.sec(x)) < .02 ? k : x)); };
   const d = empty(), span = (t, l) => { t = num(t, 0, big); l = num(l, 0, big); const a = mv(t); return [a, l ? Math.max(0, mv(t + l) - a) : 0]; };
-  for (const k of DIFFS) { const D = j.d && j.d[k]; if (!D) continue; d[k].n = list(D.n).map(x => { const [t, l] = span(x[0], x[2]), f = num(x[1], 0, 7); if (f !== 7 && f !== Math.floor(Math.min(f, 4))) throw new Error('That code has a chart Fret can’t read.'); return { t, f, l, ...(x[3] & 1 ? { h: 1 } : {}), ...(x[3] & 2 ? { p: 1 } : {}) }; }); d[k].sp = list(D.s).map(x => { const [t, l] = span(x[0], x[1]); return { t, l }; }); d[k].m = list(D.m).map(x => { const [t, l] = span(x[0], x[1]); return { t, f: 9, l }; }); }
+  for (const k of DIFFS) { const D = j.d && j.d[k]; if (!D) continue; d[k].n = list(D.n).map(x => { const [t, l] = span(x[0], x[2]), f = num(x[1], 0, 7); if (f !== 7 && f !== Math.floor(Math.min(f, 4))) throw new Error('That code has a chart Fret can’t read.'); return { t, f, l, ...(x[3] & 1 ? { h: 1 } : {}), ...(x[3] & 2 ? { p: 1 } : {}) }; }); d[k].sp = list(D.s).map(x => { const [t, l] = span(x[0], x[1]); return { t, l }; }); if (D.o) d[k].solo = list(D.o).map(x => { const [t, l] = span(x[0], x[1]); return { t, l }; }); d[k].m = list(D.m).map(x => { const [t, l] = span(x[0], x[1]); return { t, f: 9, l }; }); }
   stop(); let n; const nm = String(j.name || 'Chart').replace(/[\x00-\x1f]/g, '').slice(0, 40) + ' (sent)'; change(() => { n = newChart(nm, d, j.own); const has = k => S.d[k].n.length || marksOf(S.d[k]).length; if (!has(diff)) $('lvl').value = diff = DIFFS.find(has) || diff; }); firstNote(); return n;
 }
 $('send').onclick = async () => { try { $('code').value = await makeCode(); $('codeCopy').hidden = false; $('code').focus(); $('code').select(); say('Code ready. Press Copy, then paste it in a message.'); } catch (e) { say('Could not make a code: ' + (e.message || e)); } };
@@ -629,7 +646,7 @@ $('play').onclick = () => src ? stop() : play(); $('undo').onclick = () => trave
 const flag = k => { const ts = new Set([...sel].map(n => n.t)), g = cur().n.filter(n => ts.has(n.t)), on = !g.every(n => n[k]); change(() => g.forEach(n => { if (k === 'h') n.h ? delete n.h : n.h = 1; else on ? n.p = 1 : delete n.p; })); };
 $('force').onclick = () => flag('h'); $('tap').onclick = () => flag('p');
 $('star').onclick = () => { const t = [...sel].map(n => n.t), a = Math.min(...t), z = Math.max(...t) + S.res / 8 | 0, D = cur(), over = D.sp.filter(s => s.t <= z && s.t + s.l >= a); change(() => { D.sp = D.sp.filter(s => !over.includes(s)); if (!over.length) D.sp.push({ t: a, l: z - a }); D.sp.sort((x, y) => x.t - y.t); }); say(over.length ? 'Star power removed there' : 'Star power added over those notes', 2000); };
-const withMarks = d => { for (const k in d) { d[k].m = marksOf(S.d[k]); S.d[k] = d[k]; } };
+const withMarks = d => { for (const k in d) { d[k].m = marksOf(S.d[k]); if (S.d[k].solo) d[k].solo = S.d[k].solo; S.d[k] = d[k]; } };
 // Easier / Harder change only the open difficulty. `was` remembers each one as it was before the first press, for Reset.
 function level(up) {
   const from = [], C = S.charts[S.v], n0 = groupsOf(cur().n).length; if (!n0) return; if (C.was && C.was[diff]) from.push(C.was[diff].n); // coming back up: the notes that were there first
@@ -646,11 +663,11 @@ const opts = () => ({ follow: settings.follow, density: $('density').value / 100
 $('auto').onclick = () => { if (!an) return; stop(); change(() => { const r = autoChart(an, { pad: S.pad, tempo: S.tempo }, S.res, opts()); withMarks(r.d); delete S.charts[S.v].own; delete S.charts[S.v].was; if (!S.events.some(e => e.x.startsWith('section '))) S.events.push(...r.sections); sel.clear(); }); say(`New chart: ${groups.length} notes and chords on ${diff}`); };
 // change the grid under the music: every note keeps its place in time
 function regrid(tempo) { const o = M, n = new TempoMap(tempo, S.res), q = S.res / 12, mv = t => { const x = n.tick(o.sec(t)), r = Math.round(x / q) * q; return Math.round(Math.abs(r - x) < 5 ? r : x); };
-  for (const C of S.charts) for (const d of DIFFS) { for (const x of C.d[d].n) { const e = x.l ? mv(x.t + x.l) : 0; x.t = mv(x.t); x.l = e ? Math.max(0, e - x.t) : 0; } for (const x of C.d[d].sp) { const e = mv(x.t + x.l); x.t = mv(x.t); x.l = e - x.t; } for (const x of marksOf(C.d[d])) { const e = x.l ? mv(x.t + x.l) : 0; x.t = mv(x.t); x.l = e ? Math.max(0, e - x.t) : 0; } }
+  for (const C of S.charts) for (const d of DIFFS) { for (const x of C.d[d].n) { const e = x.l ? mv(x.t + x.l) : 0; x.t = mv(x.t); x.l = e ? Math.max(0, e - x.t) : 0; } for (const x of [...C.d[d].sp, ...(C.d[d].solo || [])]) { const e = mv(x.t + x.l); x.t = mv(x.t); x.l = e - x.t; } for (const x of marksOf(C.d[d])) { const e = x.l ? mv(x.t + x.l) : 0; x.t = mv(x.t); x.l = e ? Math.max(0, e - x.t) : 0; } }
   for (const e of S.events) e.t = mv(e.t); for (const k in S.raw) S.raw[k] = S.raw[k].map(l => l.replace(/^(\d+)(\s*=)/, (_, a, b) => mv(+a) + b)); S.ts.forEach((t, i) => { if (i) t.t = mv(t.t); }); S.tempo = tempo; }
 $('half').onclick = () => change(() => regrid(S.tempo.map(x => ({ t: x.t / 2, b: r3(x.b / 2) })))); $('dbl').onclick = () => change(() => regrid(S.tempo.map(x => ({ t: x.t * 2, b: r3(x.b * 2) }))));
 $('bpm').onchange = () => { const b = +$('bpm').value; if (!(b >= 20 && b <= 400) || S.tempo.length === 1 && b === S.tempo[0].b) return ui(); const first = S.pad; change(() => { const bar = 4 * S.res, one = Math.round(M.tick(first) / bar) * bar, sec = M.sec(one); regrid([{ t: 0, b: r3(b) }]); const k = Math.max(1, Math.round(sec / (240 / b))), d = k * 240 / b - sec; S.pad += d; const add = Math.round(d * b / 60 * S.res); if (add) moveAll(add); }); say('BPM set. Press “Chart it again” to re-place the auto notes on the new beat.'); };
-function moveAll(d) { const f = t => Math.max(0, t + d); for (const C of S.charts) for (const k of DIFFS) { C.d[k].n.forEach(n => n.t = f(n.t)); C.d[k].sp.forEach(n => n.t = f(n.t)); marksOf(C.d[k]).forEach(n => n.t = f(n.t)); } S.events.forEach(e => e.t = f(e.t)); for (const k in S.raw) S.raw[k] = S.raw[k].map(l => l.replace(/^(\d+)(\s*=)/, (_, a, b) => f(+a) + b)); S.tempo.forEach((t, i) => { if (i) t.t = f(t.t); }); S.ts.forEach((t, i) => { if (i) t.t = f(t.t); }); }
+function moveAll(d) { const f = t => Math.max(0, t + d); for (const C of S.charts) for (const k of DIFFS) { C.d[k].n.forEach(n => n.t = f(n.t)); C.d[k].sp.forEach(n => n.t = f(n.t)); (C.d[k].solo || []).forEach(n => n.t = f(n.t)); marksOf(C.d[k]).forEach(n => n.t = f(n.t)); } S.events.forEach(e => e.t = f(e.t)); for (const k in S.raw) S.raw[k] = S.raw[k].map(l => l.replace(/^(\d+)(\s*=)/, (_, a, b) => f(+a) + b)); S.tempo.forEach((t, i) => { if (i) t.t = f(t.t); }); S.ts.forEach((t, i) => { if (i) t.t = f(t.t); }); }
 // moving the bar line = one more (or fewer) beat of lead-in
 function shiftBar(d) { const at = now - S.pad; change(() => { const q = 60 / S.tempo[0].b; let n = d; if (S.pad + n * q < 0.5) n += 4; S.pad += n * q; moveAll(n * S.res); }); seek(at + S.pad); }
 $('beatL').onclick = () => shiftBar(1); $('beatR').onclick = () => shiftBar(-1);
