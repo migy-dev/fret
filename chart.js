@@ -251,9 +251,9 @@ function findSections(an, M, pad, res) {
 
 // ---- .chart text ----
 const TRACK = d => d + 'Single';
-function writeChart(S, stream) {
+function writeChart(S, stream, lead) {
   const L = [], esc = s => String(s || '').replace(/["\r\n]/g, "'"), sec = (n, a) => L.push(`[${n}]`, '{', ...a.map(x => '  ' + x), '}');
-  sec('Song', [`Name = "${esc(S.title)}"`, `Artist = "${esc(S.artist)}"`, `Charter = "${esc(S.charter)}"`, 'Offset = 0', `Resolution = ${S.res}`, 'Player2 = bass', 'Difficulty = 0', 'PreviewStart = 0', 'PreviewEnd = 0', 'Genre = "rock"', 'MediaType = "cd"', `MusicStream = "${esc(stream)}"`]);
+  sec('Song', [`Name = "${esc(S.title)}"`, `Artist = "${esc(S.artist)}"`, `Charter = "${esc(S.charter)}"`, 'Offset = 0', `Resolution = ${S.res}`, 'Player2 = bass', 'Difficulty = 0', 'PreviewStart = 0', 'PreviewEnd = 0', 'Genre = "rock"', 'MediaType = "cd"', `MusicStream = "${esc(stream)}"`, ...(lead ? [`GuitarStream = "${esc(lead)}"`] : [])]);
   sec('SyncTrack', [...S.ts.map(x => [x.t, 0, `${x.t} = TS ${x.n}${x.d && x.d !== 4 ? ' ' + Math.log2(x.d) : ''}`]), ...S.tempo.map(x => [x.t, 1, `${x.t} = B ${Math.round(x.b * 1000)}`])].sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]));
   sec('Events', [...S.events].sort((a, b) => a.t - b.t).map(e => `${e.t} = E "${esc(e.x)}"`));
   for (const d of DIFFS) { const D = S.d[d]; if (!D || !D.n.length) continue; const a = [];

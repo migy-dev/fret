@@ -370,3 +370,11 @@ footer {position:relative}
 .hwRow button {min-height:34px;padding:0 9px;font-size:12px}
 #hwList:empty {display:none}
 @media(pointer:coarse) {.hwRow button {min-height:40px}}
+
+/* Whammy bar beside the board: pulls down and springs back. */
+#wham {position:absolute;right:8px;bottom:calc(min(135px,38%) + 100px);height:86px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+#wham i {position:absolute;top:9px;left:22%;right:22%;height:12px;border-radius:6px;background:#dfe7f5;pointer-events:none;transition:transform .07s}
+#wham span {padding-bottom:6px;font-size:12px;pointer-events:none}
+#wham.on {background:#203e3d;border-color:var(--accent);cursor:grabbing}
+#wham.on i {background:var(--accent)}
+@media(max-width:599px){#wham {bottom:calc(min(135px,38%) + 80px);height:78px}#wham span {font-size:11px}}

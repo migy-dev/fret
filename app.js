@@ -11,7 +11,7 @@ const cur = () => S.d[diff], snapStep = () => +$('snap').value ? S.res * 4 / +$(
 // taps: blank marks (f is 9) that wait for the player to choose a fret or a pattern
 const marksOf = D => D.m || (D.m = []), marks = () => marksOf(cur());
 const len = () => S.pad + (buf ? buf.duration : 60);
-const frozen = () => JSON.stringify({ pad: S.pad, tempo: S.tempo, ts: S.ts, events: S.events, charts: S.charts, v: S.v, raw: S.raw });
+const frozen = () => JSON.stringify({ pad: S.pad, tempo: S.tempo, ts: S.ts, events: S.events, charts: S.charts, v: S.v, raw: S.raw, hw: S.hw || null, wham: S.wham || null });
 function remember(before) { undo.push(before || frozen()); if (undo.length > 80) undo.shift(); redo = []; }
 function change(fn, mapping = false) { const b = frozen(); fn(); remember(b); refresh(mapping); }
 function travel(from, to) { if (!from.length) return; to.push(frozen()); const sec = now - S.pad; Object.assign(S, JSON.parse(from.pop())); sel.clear(); refresh(); seek(sec + S.pad); }
@@ -118,12 +118,12 @@ async function play() {
   if (!buf || src || wants) return; if (!await ready()) { hush(false); return; } if (src || !buf) return; if (now >= len() - 0.05) now = 0; rate = +$('speed').value; src = ac.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate; src.connect(gS);
   glideN = 0; t0 = ac.currentTime + 0.06; s0 = now; const o = now - S.pad; if (o < 0) src.start(t0 - o / rate); else src.start(t0, o);
   for (const g of groups) g.fresh = false;
-  nextG = groups.findIndex(g => g.s >= now - 0.002); if (nextG < 0) nextG = groups.length; markTo = now - 0.002; pass = []; $('play').textContent = 'Pause'; tapUi(); loop();
+  nextG = groups.findIndex(g => g.s >= now - 0.002); if (nextG < 0) nextG = groups.length; markTo = now - 0.002; pass = []; $('play').textContent = 'Pause'; tapUi(); if (window.whamStart) whamStart(); loop();
 }
-function stop() { if (!src) return; cancelAnimationFrame(playbackFrame); hush(false); now = Math.min(len(), heard()); try { src.stop(); } catch { } src = null; looping = false; $('play').textContent = 'Play'; for (const k in liveKeys) endLive(k); for (const k in tapping) endTap(k); const got = pass.filter(k => marks().includes(k)); pass = []; if (got.length) sel = new Set(got); ui(); draw(); }
+function stop() { if (!src) return; if (window.whamStop) whamStop(); cancelAnimationFrame(playbackFrame); hush(false); now = Math.min(len(), heard()); try { src.stop(); } catch { } src = null; looping = false; $('play').textContent = 'Play'; for (const k in liveKeys) endLive(k); for (const k in tapping) endTap(k); const got = pass.filter(k => marks().includes(k)); pass = []; if (got.length) sel = new Set(got); ui(); draw(); }
 function seek(s) { const on = !!src; if (on) stop(); now = Math.max(0, Math.min(len(), s)); if (on) play(); else { if (M && document.activeElement !== $('bpm')) $('bpm').value = M.bpm(M.tick(now)); draw(); } }
 function loop() {
-  if (!src) return; now = heard(); const at = s0 + (ac.currentTime - t0) * rate;
+  if (!src) return; now = heard(); const at = s0 + (ac.currentTime - t0) * rate; if (window.whamTick) whamTick(at);
   for (; nextG < groups.length && groups[nextG].s < at + 0.12 * rate; nextG++) { const g = groups[nextG]; if (g.s < at - 0.03 || g.fresh) continue; const c = ac.createBufferSource(); c.buffer = clickBuf; c.playbackRate.value = g.n.length > 1 ? 0.8 : 1; c.connect(gC); c.start(Math.max(ac.currentTime, t0 + (g.s - s0) / rate)); }
   { const to = at + 0.12 * rate; for (const k of marks()) { const s = M.sec(k.t); if (s < markTo || s >= to) continue; const c = ac.createBufferSource(); c.buffer = clickBuf; c.playbackRate.value = 1.5; c.connect(gC); c.start(Math.max(ac.currentTime, t0 + (s - s0) / rate)); } markTo = Math.max(markTo, to); }
   for (const k in liveKeys) growLive(k); for (const k in tapping) growTap(k); if (looping && area && now >= M.sec(area.z)) { stop(); now = M.sec(area.a); looping = true; play(); return; } if (now >= len()) return stop(); draw(); playbackFrame = requestAnimationFrame(loop);
@@ -133,7 +133,7 @@ function loop() {
 let W = 0, H = 0, geo = {};
 const yOf = s => geo.line - (s - now) * zoom, secAt = y => now + (geo.line - y) / zoom;
 function size() { const d = Math.min(2, devicePixelRatio || 1); for (const [c, x] of [[cv, cx], [ov, ox]]) { const r = c.getBoundingClientRect(); c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); x.setTransform(d, 0, 0, d, 0, 0); } W = cv.clientWidth; H = cv.clientHeight;
-  const pad = Math.max(74, Math.min(180, W * 0.19)), guide = Math.min(190, W * (W < 520 ? 0.2 : 0.25)), hw = Math.min(460, W - guide - pad - 44), x = Math.round(guide + Math.max(6, (W - guide - pad - 34 - hw) / 2)); $('pad').style.width = pad - 16 + 'px'; $('bars').style.width = pad - 16 + 'px'; geo = { guide, x, w: hw, lane: hw / 5, right: W - pad, line: H - Math.max(70, H * 0.16) }; placeGuides(); if (S) { drawOverview(); draw(); } }
+  const pad = Math.max(74, Math.min(180, W * 0.19)), guide = Math.min(190, W * (W < 520 ? 0.2 : 0.25)), hw = Math.min(460, W - guide - pad - 44), x = Math.round(guide + Math.max(6, (W - guide - pad - 34 - hw) / 2)); $('pad').style.width = pad - 16 + 'px'; $('bars').style.width = pad - 16 + 'px'; $('wham').style.width = pad - 16 + 'px'; geo = { guide, x, w: hw, lane: hw / 5, right: W - pad, line: H - Math.max(70, H * 0.16) }; placeGuides(); if (S) { drawOverview(); draw(); } }
 function round(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
 let draw = function () {
   if (!S || !M || !W) return; const { x, w, lane, line, guide } = geo, c = cx, lo = secAt(H + 30), hi = secAt(-30), tLo = Math.max(0, M.tick(lo)), tHi = M.tick(hi);
@@ -166,7 +166,7 @@ let draw = function () {
   for (let i = 0; i < 5; i++) { const px = x + (i + .5) * lane; c.lineWidth = 4; c.strokeStyle = COL[i]; c.fillStyle = src && (lit.has(i) || lit.has(7)) ? COL[i] : '#0b0e15'; round(c, px - lane * .36, line - 11, lane * .72, 22, 11); c.fill(); c.stroke(); }
   // held tails first, then heads
   const vis = groups.filter(g => g.s <= hi && (g.s >= lo || g.n.some(n => n.l && g.t + n.l >= tLo)));
-  for (const g of vis) for (const n of g.n) if (n.l) { const a = yOf(g.s), b = yOf(M.sec(n.t + n.l)), on = sel.has(n); c.fillStyle = n.f === 7 ? OPEN : COL[n.f]; const px = n.f === 7 ? x + w / 2 : x + (n.f + .5) * lane, tw = n.f === 7 ? w * .5 : 13; c.globalAlpha = n.f === 7 ? .45 : .92; round(c, px - tw / 2, b, tw, a - b, 5); c.fill(); c.globalAlpha = 1; c.fillStyle = on ? '#fff' : 'rgba(255,255,255,.75)'; round(c, px - 11, b - 2.5, 22, 5, 2.5); c.fill(); }
+  for (const g of vis) for (const n of g.n) if (n.l) { const a = yOf(g.s), b = yOf(M.sec(n.t + n.l)), on = sel.has(n); c.fillStyle = n.f === 7 ? OPEN : COL[n.f]; const px = n.f === 7 ? x + w / 2 : x + (n.f + .5) * lane, tw = n.f === 7 ? w * .5 : 13; c.globalAlpha = n.f === 7 ? .45 : .92; if (!(src && g.s <= now + .02 && b < line && window.whamTail && whamTail(c, px, tw, a, b))) { round(c, px - tw / 2, b, tw, a - b, 5); c.fill(); } c.globalAlpha = 1; c.fillStyle = on ? '#fff' : 'rgba(255,255,255,.75)'; round(c, px - 11, b - 2.5, 22, 5, 2.5); c.fill(); }
   if (H - line > 50) {
     c.font = '600 12px "Segoe UI",sans-serif';
     c.textAlign = 'center';
@@ -376,7 +376,7 @@ function fill(name, own) {
   say(`${own ? 'Your pattern' : name} is on ${list.length} note${list.length > 1 ? 's' : ''}${gone ? `, replacing ${gone} old one${gone > 1 ? 's' : ''}` : ''}. Pick another to swap it.`);
 }
 function tapUi() {
-  chartUi(); styleUi(); soloUi(); if (typeof hwSync === 'function') hwSync(); const n = marks().length, T = target(); $('padT').textContent = src ? 'Tap' : 'Play and tap'; areaUi(); $('tapT').textContent = T.list.length ? `Pattern goes on ${T.text}.${n && T.list.length !== n ? ` ${n} tap${n > 1 ? 's' : ''} waiting.` : ''}` : 'Play the song and press Tap (or T) wherever a note should go. Hold it for a held note. Or press Add white bars and place them on the board yourself.';
+  chartUi(); styleUi(); soloUi(); if (typeof hwSync === 'function') hwSync(); if (window.whamSync) whamSync(); const n = marks().length, T = target(); $('padT').textContent = src ? 'Tap' : 'Play and tap'; areaUi(); $('tapT').textContent = T.list.length ? `Pattern goes on ${T.text}.${n && T.list.length !== n ? ` ${n} tap${n > 1 ? 's' : ''} waiting.` : ''}` : 'Play the song and press Tap (or T) wherever a note should go. Hold it for a held note. Or press Add white bars and place them on the board yourself.';
   document.querySelectorAll('#pats button').forEach(b => b.disabled = !T.list.length || b.dataset.p === 'Follow the tune' && !an); $('ownB').disabled = !T.list.length; $('next').disabled = $('untap').disabled = !n; document.querySelectorAll('#from button').forEach((b, i) => b.setAttribute('aria-pressed', i === startF));
 }
 $('from').innerHTML = NAMES.map((n, i) => `<button aria-label="Start on ${n}" title="${n}" data-i="${i}" style="background:${COL[i]}"></button>`).join(''); $('pats').innerHTML = Object.keys(PATTERNS).map(p => `<button data-p="${p}">${p}</button>`).join('');
@@ -700,13 +700,13 @@ function firstNote() { const g = groups[0]; seek(g ? Math.max(0, g.s - .15) : 0)
 async function newSong(blob, name, b, demo) {
   const id = ++job; stop(); busy('Opening the song', 0);
   try { b = b || await decode(blob); if (b.duration < 5) throw new Error('That file is only ' + b.duration.toFixed(1) + ' seconds long, so there is nothing to chart.'); { const d = b.getChannelData(0); let m = 0; for (let i = 0; i < d.length; i += 11) m = Math.max(m, Math.abs(d[i])); if (m < 1e-3) throw new Error('That file is silent. Check the export and try again.'); }
-    const a = await listen(b, true); if (id !== job) return; busy('Writing the notes', 1); shelve(); reset(); buf = b; song = demo ? null : { blob, name }; an = a; isDemo = !!demo; extras = []; ini = null; audioAsIs = false; waves = outline(b); S = blank();
+    const a = await listen(b, true); if (id !== job) return; busy('Writing the notes', 1); shelve(); reset(); buf = b; song = demo ? null : { blob, name }; an = a; isDemo = !!demo; extras = []; ini = null; audioAsIs = false; waves = outline(b); S = blank(); if (window.whamNew) whamNew();
     const base = name.replace(/\.[^.]+$/, '').replace(/^[0-9a-f]{8}-/, '').replace(/_/g, ' '), m = base.match(/^(.+?)\s+-\s+(.+)$/); S.title = m ? m[2] : base; S.artist = m ? m[1] : ''; const g = buildGrid(a, S.res); S.pad = g.pad; S.tempo = g.tempo; const r = autoChart(a, g, S.res, opts()); S.d = r.d; S.events = r.sections; refresh(); firstNote(); songsUi(); if (!demo) { keepSong(); say(`Charted at ${S.tempo.length > 1 ? 'about ' : ''}${Math.round(a.bpm * 10) / 10} BPM. Press play and check how it feels.`, 6000); }
   } finally { if (id === job) busy(null); }
 }
 async function openChart(txt, ablob, aname, rest, iniT) {
   const id = ++job; stop(); busy('Opening the chart', 0);
-  try { const s = readChart(txt), b = await decode(ablob); if (id !== job) return; shelve(); reset(); S = Object.assign(blank(), s); S.pad = -(s.offset || 0); buf = b; song = { blob: ablob, name: aname }; isDemo = false; extras = rest; ini = iniT; audioAsIs = /\.(ogg|opus|mp3|wav)$/i.test(aname) && !S.pad; S.pad0 = S.pad; waves = outline(b); if (ini) { const g = k => (ini.match(new RegExp('^\\s*' + k + '\\s*=\\s*(.*)$', 'mi')) || [])[1]; S.title = (g('name') || S.title).trim(); S.artist = (g('artist') || S.artist).trim(); } diff = DIFFS.find(d => S.d[d].n.length) || 'Expert'; refresh(); firstNote(); keepSong(); say(`Added “${S.title || 'Untitled'}” to your songs. Changes save in this browser as you go.`, 6000);
+  try { const s = readChart(txt), b = await whamMix(await decode(ablob), rest); if (id !== job) return; shelve(); reset(); S = Object.assign(blank(), s); S.pad = -(s.offset || 0); buf = b; song = { blob: ablob, name: aname }; isDemo = false; extras = rest; ini = iniT; audioAsIs = /\.(ogg|opus|mp3|wav)$/i.test(aname) && !S.pad; S.pad0 = S.pad; whamRead(); waves = outline(b); if (ini) { const g = k => (ini.match(new RegExp('^\\s*' + k + '\\s*=\\s*(.*)$', 'mi')) || [])[1]; S.title = (g('name') || S.title).trim(); S.artist = (g('artist') || S.artist).trim(); } diff = DIFFS.find(d => S.d[d].n.length) || 'Expert'; refresh(); firstNote(); keepSong(); say(`Added “${S.title || 'Untitled'}” to your songs. Changes save in this browser as you go.`, 6000);
   } finally { if (id === job) busy(null); }
   const a = await listen(buf, false).catch(() => null); if (id === job && a) { an = a; ui(); draw(); }
 }
@@ -726,15 +726,15 @@ let depth = 0; addEventListener('dragenter', e => { e.preventDefault(); depth++;
 // ---------- saving ----------
 let dl = null; if (window.claude && claude.use) claude.use('downloads').then(d => dl = d).catch(() => { });
 async function folder(progress) {
-  const same = audioAsIs && Math.abs(S.pad) < 1e-6, enc = new TextEncoder(), out = []; let name, data;
+  const W = whamPlan(), as = audioAsIs && Math.abs(S.pad) < 1e-6, same = as && !W.remix && (W.own || !W.make), stem = !same && W.make, enc = new TextEncoder(), out = []; let name, data, lead = null;
   if (same) { name = 'song.' + song.name.split('.').pop().toLowerCase(); data = new Uint8Array(await song.blob.arrayBuffer()); }
-  else { const n = Math.ceil((buf.duration + S.pad) * 48000), o = new OfflineAudioContext(2, n, 48000), s = o.createBufferSource(); s.buffer = buf; s.connect(o.destination); if (S.pad >= 0) s.start(S.pad); else s.start(0, -S.pad); const r = await o.startRendering(); data = await opusBytes(r, progress); name = 'song.opus'; if (!data) { data = wavBytes(r); name = 'song.wav'; } }
+  else { const n = Math.ceil((buf.duration + S.pad) * 48000), o = new OfflineAudioContext(2, n, 48000), s = o.createBufferSource(); s.buffer = buf; s.connect(o.destination); if (S.pad >= 0) s.start(S.pad); else s.start(0, -S.pad); const r = await o.startRendering(), k = stem ? .4 : 1, put = async (b, n, from) => { const d = await opusBytes(b, p => progress(from + p * (stem ? .3 : 1))); return d ? { name: n + '.opus', data: d } : { name: n + '.wav', data: wavBytes(b) }; }; if (stem) { const g = await whamStems(r, p => progress(p * k)); lead = await put(g, 'guitar', .4); } ({ name, data } = await put(r, 'song', stem ? .7 : 0)); }
   const title = S.title.trim() || 'Untitled', artist = S.artist.trim() || 'Unknown Artist', dir = `${artist} - ${title}`.replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/\.+$/, '').trim().slice(0, 100);
   const g = groupsOf(S.d.Expert.n), nps = g.length > 1 ? g.length / Math.max(1, M.sec(g[g.length - 1].t) - M.sec(g[0].t)) : 0, set = { name: title, artist, song_length: Math.round(len() * 1000), diff_guitar: Math.max(0, Math.min(6, Math.round(nps * 1.1))) }; let T = ini && /\[song\]/i.test(ini) ? ini : '[song]\r\ncharter = \r\ngenre = \r\nyear = \r\ndelay = 0\r\n';
   if (S.pad && extras.some(f => /^video\./i.test(f.name))) { const v = +((ini || '').match(/^\s*video_start_time\s*=\s*(-?\d+)/mi) || [])[1] || 0; set.video_start_time = Math.round(v - S.pad * 1000); }
-  if (ini) delete set.diff_guitar; for (const [k, v] of Object.entries(set)) { const re = new RegExp('^\\s*' + k + '\\s*=.*$', 'mi'); T = re.test(T) ? T.replace(re, () => `${k} = ${v}`) : T.replace(/\[song\][^\n]*\n/i, m => m + `${k} = ${v}\r\n`); }
-  out.push({ name: dir + '/notes.chart', data: enc.encode(writeChart({ ...S, d: S.d, title, artist }, name)) }, { name: dir + '/song.ini', data: enc.encode(T) }, { name: dir + '/' + name, data }); const road = S.hw && typeof highwayFile === 'function' ? await highwayFile() : null; if (road) out.push({ name: dir + '/' + road.name, data: road.data });
-  for (const f of extras) if ((!/^song\./i.test(f.name) || !isA(f)) && !(road && /^highway\./i.test(f.name))) out.push({ name: dir + '/' + f.name, data: new Uint8Array(await f.arrayBuffer()) }); return { dir, zip: makeZip(out) };
+  T = T.replace(/^\s*fret_whammy\s*=.*\r?\n?/mi, ''); if (lead) set.fret_whammy = W.mark; if (ini) delete set.diff_guitar; for (const [k, v] of Object.entries(set)) { const re = new RegExp('^\\s*' + k + '\\s*=.*$', 'mi'); T = re.test(T) ? T.replace(re, () => `${k} = ${v}`) : T.replace(/\[song\][^\n]*\n/i, m => m + `${k} = ${v}\r\n`); }
+  out.push({ name: dir + '/notes.chart', data: enc.encode(writeChart({ ...S, d: S.d, title, artist }, name, lead && lead.name)) }, { name: dir + '/song.ini', data: enc.encode(T) }, { name: dir + '/' + name, data }); if (lead) out.push({ name: dir + '/' + lead.name, data: lead.data }); const road = S.hw && typeof highwayFile === 'function' ? await highwayFile() : null; if (road) out.push({ name: dir + '/' + road.name, data: road.data });
+  for (const f of extras) if ((!/^song\./i.test(f.name) || !isA(f)) && !(road && /^highway\./i.test(f.name)) && (same || !W.stems(f))) out.push({ name: dir + '/' + f.name, data: new Uint8Array(await f.arrayBuffer()) }); return { dir, zip: makeZip(out) };
 }
 $('save').onclick = async () => {
   if (!S || !buf) return; if (!Object.values(S.d).some(d => d.n.length)) return say('Add some notes first'); stop(); busy('Packing the song folder', 0);
@@ -762,7 +762,7 @@ async function loadLib() {
 }
 async function openSaved(id, first) {
   const n = ++job; stop(); busy(first ? 'Opening your last song' : 'Opening the song', 0);
-  try { const [p, g] = await Promise.all([get('p:' + id), get('s:' + id)]); if (!p || !g || !g.blob) throw new Error('That song is missing from this browser.'); const b = await decode(g.blob); if (n !== job) return true; if (!first) shelve(); reset(); S = Object.assign(blank(), p.S); buf = b; song = { blob: g.blob, name: g.name }; extras = g.extras || []; ini = p.ini; audioAsIs = p.audioAsIs; isDemo = false; sid = id; diff = p.diff || 'Expert'; $('lvl').value = diff; waves = outline(b); put('last', id); refresh(); seek(p.now || 0); songsUi();
+  try { const [p, g] = await Promise.all([get('p:' + id), get('s:' + id)]); if (!p || !g || !g.blob) throw new Error('That song is missing from this browser.'); const b = await whamMix(await decode(g.blob), g.extras || []); if (n !== job) return true; if (!first) shelve(); reset(); S = Object.assign(blank(), p.S); buf = b; song = { blob: g.blob, name: g.name }; extras = g.extras || []; ini = p.ini; audioAsIs = p.audioAsIs; isDemo = false; sid = id; diff = p.diff || 'Expert'; $('lvl').value = diff; waves = outline(b); put('last', id); refresh(); seek(p.now || 0); songsUi();
   } finally { if (n === job) busy(null); }
   const a = await listen(buf, false).catch(() => null); if (n === job && a) { an = a; ui(); draw(); } return true;
 }

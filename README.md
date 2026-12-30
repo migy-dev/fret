@@ -31,3 +31,4 @@ It is plain HTML and JavaScript with nothing to build. Serve the folder with any
 - `style.js`: learns patterns from your own charts
 - `files.js`: zips, audio encoding and the practice loop
 - `highway.js`: checks a picture or video and turns it into a Clone Hero highway
+- `whammy.js`: bends held notes with a whammy bar, and splits the export into two tracks so Clone Hero can too
