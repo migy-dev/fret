@@ -13,18 +13,38 @@ const marksOf = D => D.m || (D.m = []), marks = () => marksOf(cur());
 const len = () => S.pad + (buf ? buf.duration : 60);
 const frozen = () => JSON.stringify({ pad: S.pad, tempo: S.tempo, ts: S.ts, events: S.events, charts: S.charts, v: S.v, raw: S.raw });
 function remember(before) { undo.push(before || frozen()); if (undo.length > 80) undo.shift(); redo = []; }
-function change(fn) { const b = frozen(); fn(); remember(b); refresh(); }
+function change(fn, mapping = false) { const b = frozen(); fn(); remember(b); refresh(mapping); }
 function travel(from, to) { if (!from.length) return; to.push(frozen()); const sec = now - S.pad; Object.assign(S, JSON.parse(from.pop())); sel.clear(); refresh(); seek(sec + S.pad); }
-function refresh() {
-  paintRanges();
+// Keep chart data synchronous. Batch secondary panels and the overview during input.
+let panelTimer = 0;
+function updatePanels() {
+  clearTimeout(panelTimer);
+  panelTimer = 0;
+  ui();
+  drawOverview();
+  drawPlayhead();
+}
+function mappingChanged() {
+  keep();
+  if (tapMode) tapBar();
+  $('undo').disabled = !undo.length;
+  $('redo').disabled = !redo.length;
+  if (!panelTimer) panelTimer = setTimeout(updatePanels, src ? 120 : 35);
+  if (!src) draw();
+}
+function refresh(mapping = false) {
   M = new TempoMap(S.tempo, S.res); const D = cur();
   sortNotes(D.n); for (let i = D.n.length - 1; i > 0; i--) { const a = D.n[i], b = D.n[i - 1]; if (a.t === b.t && a.f === b.f) { const gone = sel.has(b) && !sel.has(a) ? a : b, kept = gone === a ? b : a; kept.l = Math.max(a.l, b.l); D.n.splice(D.n.indexOf(gone), 1); sel.delete(gone); } }
   { const m = new Map(); for (const k of marks()) { const o = m.get(k.t); if (o) { o.l = Math.max(o.l, k.l); if (sel.delete(k)) sel.add(o); } else m.set(k.t, k); } D.m = [...m.values()].sort((a, b) => a.t - b.t); }
   groups = groupsOf(D.n); let p = null; const near = Math.floor(65 * S.res / 192);
-  for (const g of groups) { g.s = M.sec(g.t); const natural = p && g.n.length === 1 && g.t - p.t <= near && !(p.n.length === 1 && p.n[0].f === g.n[0].f); const h = g.n.some(n => n.h); g.kind = g.n.some(n => n.p) ? 2 : (natural ? !h : h) ? 1 : 0; for (const n of g.n) { n._ = null; delete n._; } p = g; }
+  for (const g of groups) { g.s = M.sec(g.t); const natural = p && g.n.length === 1 && g.t - p.t <= near && !(p.n.length === 1 && p.n[0].f === g.n[0].f); const h = g.n.some(n => n.h); g.kind = g.n.some(n => n.p) ? 2 : (natural ? !h : h) ? 1 : 0; for (const n of g.n) if (n._ !== undefined) delete n._; p = g; }
+  if (mapping === true) return mappingChanged();
+  clearTimeout(panelTimer);
+  panelTimer = 0;
   ui(); drawOverview(); keep(); draw();
 }
 function ui() {
+  if (!S) return;
   $('selection').hidden = !sel.size;
   $('noteProperties').hidden = !sel.size;
   $('activeDiff').textContent = diff;
@@ -78,19 +98,26 @@ async function ready() {
 function levels() { if (gS) { gS.gain.value = ($('vol').value / 100) ** 1.6; gC.gain.value = ($('clap').value / 100) ** 1.6; } }
 let lag = 0; try { lag = clampLag(+localStorage.getItem('fret-lag') || 0); } catch { } // extra delay of this device's headphones, in seconds
 function clampLag(x) { return Math.max(-.15, Math.min(.6, x)); }
+// DOM events can wait in the queue. Compensate for that wait in audio time.
+function inputTime(event) {
+  const age = event ? performance.now() - event.timeStamp : 0;
+  return Math.max(s0, heard() - (age > 0 && age < 500 ? age * rate / 1000 : 0));
+}
+let playbackFrame = 0;
 const heard = () => s0 + Math.max(0, ac.currentTime - t0 - (ac.outputLatency || 0) - lag) * rate;
 async function play() {
   if (!buf || src || wants) return; if (!await ready()) { hush(false); return; } if (src || !buf) return; if (now >= len() - 0.05) now = 0; rate = +$('speed').value; src = ac.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate; src.connect(gS);
   t0 = ac.currentTime + 0.06; s0 = now; const o = now - S.pad; if (o < 0) src.start(t0 - o / rate); else src.start(t0, o);
+  for (const g of groups) g.fresh = false;
   nextG = groups.findIndex(g => g.s >= now - 0.002); if (nextG < 0) nextG = groups.length; markTo = now - 0.002; pass = []; $('play').textContent = 'Pause'; tapUi(); loop();
 }
-function stop() { if (!src) return; hush(false); now = Math.min(len(), heard()); try { src.stop(); } catch { } src = null; $('play').textContent = 'Play'; for (const k in liveKeys) endLive(k); for (const k in tapping) endTap(k); const got = pass.filter(k => marks().includes(k)); pass = []; if (got.length) sel = new Set(got); ui(); draw(); }
+function stop() { if (!src) return; cancelAnimationFrame(playbackFrame); hush(false); now = Math.min(len(), heard()); try { src.stop(); } catch { } src = null; $('play').textContent = 'Play'; for (const k in liveKeys) endLive(k); for (const k in tapping) endTap(k); const got = pass.filter(k => marks().includes(k)); pass = []; if (got.length) sel = new Set(got); ui(); draw(); }
 function seek(s) { const on = !!src; if (on) stop(); now = Math.max(0, Math.min(len(), s)); if (on) play(); else { if (M && document.activeElement !== $('bpm')) $('bpm').value = M.bpm(M.tick(now)); draw(); } }
 function loop() {
   if (!src) return; now = heard(); const at = s0 + (ac.currentTime - t0) * rate;
   for (; nextG < groups.length && groups[nextG].s < at + 0.12 * rate; nextG++) { const g = groups[nextG]; if (g.s < at - 0.03 || g.fresh) continue; const c = ac.createBufferSource(); c.buffer = clickBuf; c.playbackRate.value = g.n.length > 1 ? 0.8 : 1; c.connect(gC); c.start(Math.max(ac.currentTime, t0 + (g.s - s0) / rate)); }
   { const to = at + 0.12 * rate; for (const k of marks()) { const s = M.sec(k.t); if (s < markTo || s >= to) continue; const c = ac.createBufferSource(); c.buffer = clickBuf; c.playbackRate.value = 1.5; c.connect(gC); c.start(Math.max(ac.currentTime, t0 + (s - s0) / rate)); } markTo = Math.max(markTo, to); }
-  for (const k in liveKeys) growLive(k); for (const k in tapping) growTap(k); if (now >= len()) return stop(); draw(); requestAnimationFrame(loop);
+  for (const k in liveKeys) growLive(k); for (const k in tapping) growTap(k); if (now >= len()) return stop(); draw(); playbackFrame = requestAnimationFrame(loop);
 }
 
 // ---------- drawing ----------
@@ -141,7 +168,7 @@ let draw = function () {
   if (ghost && !src && tool === 'bar' && !drag) { c.fillStyle = 'rgba(246,237,226,.4)'; round(c, x + 5, yOf(M.sec(ghost.t)) - 5, w - 10, 10, 5); c.fill(); }
   if (ghost && !src && tool === 'draw' && !drag) head(c, ghost.f, yOf(M.sec(ghost.t)), 0, false, .4);
   if (drag && drag.kind === 'box') { c.strokeStyle = '#ffd23c'; c.lineWidth = 1.5; c.fillStyle = 'rgba(255,210,60,.12)'; const y1 = yOf(drag.s1), y2 = yOf(drag.s2), a = Math.min(drag.x1, drag.x2), b = Math.min(y1, y2); c.fillRect(a, b, Math.abs(drag.x2 - drag.x1), Math.abs(y2 - y1)); c.strokeRect(a, b, Math.abs(drag.x2 - drag.x1), Math.abs(y2 - y1)); }
-  const f = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; $('time').textContent = f(Math.floor(now * 10) / 10) + ' / ' + f(len()).split('.')[0]; head2();
+  const f = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; const label = f(Math.floor(now * 10) / 10) + ' / ' + f(len()).split('.')[0]; if ($('time').textContent !== label) $('time').textContent = label; head2();
 }
 function head(c, f, y, kind, on, al) {
   const { x, w, lane } = geo; c.globalAlpha = al;
@@ -159,16 +186,16 @@ function drawGuide(lo, hi) {
     hits(an.kick, guide - 28, 11, '#ff8a5c', .65); hits(an.snare, guide - 14, 11, '#ffd23c', .7); }
 }
 function head2() { const { guide } = geo, c = cx; if (guide < 145) return; c.fillStyle = 'rgba(20,24,34,.94)'; c.fillRect(0, 0, guide, 26); c.font = '500 13px "Segoe UI",sans-serif'; c.textAlign = 'center'; c.fillStyle = '#74ecdb'; c.fillText('Sound', guide / 4, 14); c.fillStyle = '#e4eafa'; c.fillText('Tune', guide / 2 + 12, 14); c.fillStyle = '#ffd23c'; c.textAlign = 'right'; c.fillText('Drums', guide - 3, 14); }
-let ovImg = null;
+let ovImg = null, overviewWidth = 0, overviewHeight = 0;
 function drawOverview() {
-  const w = ov.clientWidth, h = ov.clientHeight; if (!w || !S) return; const d = Math.min(2, devicePixelRatio || 1); ovImg = document.createElement('canvas'); ovImg.width = w * d; ovImg.height = h * d; const c = ovImg.getContext('2d'); c.scale(d, d); c.fillStyle = '#202631'; c.fillRect(0, 0, w, h); const L = len(), X = s => s / L * w;
+  const w = ov.clientWidth, h = ov.clientHeight; if (!w || !S) return; const d = Math.min(2, devicePixelRatio || 1); overviewWidth = w; overviewHeight = h; ovImg ||= document.createElement('canvas'); ovImg.width = w * d; ovImg.height = h * d; const c = ovImg.getContext('2d'); c.scale(d, d); c.fillStyle = '#202631'; c.fillRect(0, 0, w, h); const L = len(), X = s => s / L * w;
   if (waves) { c.fillStyle = '#426e78'; for (let i = 0; i < w; i++) { const a = Math.floor((i / w * L - S.pad) * waves.r), b = Math.floor(((i + 1) / w * L - S.pad) * waves.r) + 1; let v = 0; for (let k = Math.max(0, a); k < b && k < waves.p.length; k++) v = Math.max(v, waves.p[k]); c.fillRect(i, h * .66 - v * h * .3, 1, v * h * .6); } }
   for (const s of cur().sp) { c.fillStyle = 'rgba(120,215,255,.35)'; c.fillRect(X(M.sec(s.t)), 18, Math.max(2, X(M.sec(s.t + s.l)) - X(M.sec(s.t))), h); }
   for (const n of cur().n) { const f = n.f === 7 ? 2 : n.f; c.fillStyle = n.f === 7 ? OPEN : COL[f]; const a = X(M.sec(n.t)); c.fillRect(a, 21 + f * (h - 25) / 5, Math.max(1.5, X(M.sec(n.t + n.l)) - a), 4); }
   c.fillStyle = '#e4eafa'; for (const k of marks()) c.fillRect(X(M.sec(k.t)), h - 5, 2, 5);
   c.font = '600 13px "Segoe UI",sans-serif'; c.textBaseline = 'middle'; let end = -9; for (const e of [...S.events].sort((a, b) => a.t - b.t)) if (e.x.startsWith('section ')) { const a = X(M.sec(e.t)); c.fillStyle = '#ffd23c'; c.fillRect(a, 0, 1.5, h); const n = e.x.slice(8), tw = c.measureText(n).width; if (a > end && a + tw + 6 < w) { c.fillText(n, a + 5, 9); end = a + tw + 12; } }
 }
-const drawPlayhead = () => { if (ovImg) { ox.clearRect(0, 0, ov.clientWidth, ov.clientHeight); ox.drawImage(ovImg, 0, 0, ov.clientWidth, ov.clientHeight); ox.fillStyle = '#fff'; ox.fillRect(now / len() * ov.clientWidth - 1, 0, 2.5, ov.clientHeight); } };
+const drawPlayhead = () => { if (ovImg && !tapMode) { ox.clearRect(0, 0, overviewWidth, overviewHeight); ox.drawImage(ovImg, 0, 0, overviewWidth, overviewHeight); ox.fillStyle = '#fff'; ox.fillRect(now / len() * overviewWidth - 1, 0, 2.5, overviewHeight); } };
 { const d0 = draw; draw = () => { d0(); drawPlayhead(); }; }
 
 // ---------- mouse and touch ----------
@@ -178,56 +205,77 @@ const laneAt = x => Math.floor((x - geo.x) / geo.lane);
 function hit(p, finger) { const bars = tool === 'bar', mid = n => (yOf(M.sec(n.t + n.l)) < p.y && p.y < yOf(M.sec(n.t))); // whatever is closest to the pointer: a note, a tap's white line, the end of a hold, or a hold's body
   const f = laneAt(p.x); if (f < 0 || f > 4) return null; let best = null, bd = 1e9; const near = (n, part, y, reach) => { const d = Math.abs(y - p.y); if (d < reach && d < bd) { bd = d; best = { n, part }; } };
   const reach = finger ? Math.max(15, Math.min(24, (yOf(0) - yOf(M.sec(snapStep()) - M.sec(0))) * .5)) : 15;
-  if (!bars) for (const g of groups) for (const n of g.n) if (n.f === f || n.f === 7) near(n, 'head', yOf(g.s), reach);
+  if (!bars) {
+    // Groups are sorted. Only inspect heads within the pointer's hit radius.
+    const first = secAt(p.y + reach), last = secAt(p.y - reach);
+    let left = 0, right = groups.length;
+    while (left < right) {
+      const mid = (left + right) >>> 1;
+      if (groups[mid].s < first) left = mid + 1;
+      else right = mid;
+    }
+    for (let i = left; i < groups.length && groups[i].s <= last; i++) {
+      for (const n of groups[i].n) if (n.f === f || n.f === 7) near(n, 'head', yOf(groups[i].s), reach);
+    }
+  }
   for (const k of marks()) { near(k, 'mark', yOf(M.sec(k.t)), finger ? reach : 13); if (k.l) near(k, 'tail', yOf(M.sec(k.t + k.l)), 10); }
-  if (!bars) for (const g of groups) for (const n of g.n) if (n.l && n.f === f) near(n, 'tail', yOf(M.sec(n.t + n.l)), 10);
+  if (!bars && bd > 0) for (const g of groups) for (const n of g.n) if (n.l && n.f === f) near(n, 'tail', yOf(M.sec(n.t + n.l)), 10);
   if (!best) for (const k of marks()) if (k.l && mid(k) && Math.abs(p.x - geo.x - geo.w / 2) < geo.w * .2) best = { n: k, part: 'body' };
   if (!best && !bars) for (const g of groups) for (const n of g.n) if (n.l && n.f === f && p.y > yOf(M.sec(n.t + n.l)) && p.y < yOf(g.s) && Math.abs(p.x - (geo.x + (f + .5) * geo.lane)) < 12) best = { n, part: 'body' };
   return best;
 }
 const wipe = list => { const k = new Set(list); cur().n = cur().n.filter(n => !k.has(n)); cur().m = marks().filter(n => !k.has(n)); for (const n of list) sel.delete(n); };
+function selectionChanged() {
+  if (!panelTimer) panelTimer = setTimeout(updatePanels, 40);
+}
 cv.addEventListener('pointerdown', e => {
-  if (!S || src && e.button === 0 && tool !== 'draw') { if (src) stop(); }
-  if (tapMode) { if (src) startTap('p' + e.pointerId); return; }
-  if (e.button === 1) return; cv.focus({ preventScroll: true }); const p = pos(e), finger = e.pointerType !== 'mouse', h = hit(p, finger), f = laneAt(p.x), was = lastTap; lastTap = null; try { cv.setPointerCapture(e.pointerId); } catch { } const before = frozen();
+  if (!S) return;
+  if (src && !tapMode && e.button === 0 && tool !== 'draw') stop();
+  if (tapMode) { if (src) startTap('p' + e.pointerId, e); return; }
+  if (e.button === 1) return; cv.focus({ preventScroll: true }); const p = pos(e), finger = e.pointerType !== 'mouse', h = hit(p, finger), f = laneAt(p.x), was = lastTap; lastTap = null; try { cv.setPointerCapture(e.pointerId); } catch { }
   if (p.x < geo.x - 14 || p.x > geo.x + geo.w + 14) { if (e.shiftKey || tool === 'select') drag = { kind: 'box', x1: p.x, x2: p.x, s1: secAt(p.y), s2: secAt(p.y), add: new Set(sel) }; else { if (src) stop(); drag = { kind: 'scroll', y: p.y, now }; } return; }
   if (was && !e.button && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.timeStamp - was.at < 400 && Math.hypot(p.x - was.x, p.y - was.y) < 28 && (cur().n.includes(was.n) || marks().includes(was.n))) { drag = null; change(() => wipe([was.n])); return; }
-  if (e.button === 2 || tool === 'erase') { drag = { kind: 'erase', before, any: false }; if (h) { wipe([h.n]); drag.any = true; refresh(); } return; }
-  if (h && h.part === 'mark' && tool === 'draw' && !finger && !e.shiftKey && !e.ctrlKey && !e.metaKey) { const n = { t: h.n.t, f, l: h.n.l }; wipe([h.n]); cur().n.push(n); sel = new Set([n]); refresh(); drag = { kind: 'new', before, n, y: p.y, x: p.x, l: n.l, again: true }; return; }
+  const before = frozen();
+  if (e.button === 2 || tool === 'erase') { drag = { kind: 'erase', before, any: false }; if (h) { wipe([h.n]); drag.any = true; refresh(true); } return; }
+  if (h && h.part === 'mark' && tool === 'draw' && !finger && !e.shiftKey && !e.ctrlKey && !e.metaKey) { const n = { t: h.n.t, f, l: h.n.l }; wipe([h.n]); cur().n.push(n); sel = new Set([n]); refresh(true); drag = { kind: 'new', before, n, y: p.y, x: p.x, l: n.l, again: true }; return; }
   // a plain press takes only what is under the pointer; Shift (or Ctrl) works on several together
   const more = e.shiftKey || e.ctrlKey || e.metaKey || (e.pointerType === 'touch' && tool === 'select' && h && sel.has(h.n));
   if (h && !(h.part === 'body' && tool === 'draw' && !finger)) {
     const had = sel.has(h.n); if (!more) sel = new Set([h.n]); else sel.add(h.n);
     if (h.part === 'tail') drag = { kind: 'tail', before, n: h.n, x: p.x, y: p.y, off: more && had, base: [...sel].map(n => [n, n.l]) };
     else drag = { kind: 'move', before, n: h.n, y: p.y, x: p.x, off: more && had && e.pointerType !== 'touch', base: [...sel].map(n => [n, n.t, n.f]), t: h.n.t, grab: M.tick(secAt(p.y)) - h.n.t };
-    ui(); draw(); return;
+    selectionChanged(); draw(); return;
   }
-  if (e.shiftKey || tool === 'select') { drag = { kind: 'box', x1: p.x, x2: p.x, s1: secAt(p.y), s2: secAt(p.y), add: e.shiftKey ? new Set(sel) : new Set() }; sel = new Set(drag.add); ui(); draw(); return; }
+  if (e.shiftKey || tool === 'select') { drag = { kind: 'box', x1: p.x, x2: p.x, s1: secAt(p.y), s2: secAt(p.y), add: e.shiftKey ? new Set(sel) : new Set() }; sel = new Set(drag.add); selectionChanged(); draw(); return; }
   if (f < 0 || f > 4) return;
-  if (tool === 'bar') { const n = { t: snapTo(M.tick(secAt(p.y))), f: 9, l: 0 }; marks().push(n); sel.clear(); refresh(); drag = { kind: 'new', before, n, y: p.y }; return; }
-  const n = { t: snapTo(M.tick(secAt(p.y))), f, l: 0 }; cur().n.push(n); sel = new Set([n]); refresh(); drag = { kind: 'new', before, n, y: p.y };
+  if (tool === 'bar') { const n = { t: snapTo(M.tick(secAt(p.y))), f: 9, l: 0 }; marks().push(n); sel.clear(); refresh(true); drag = { kind: 'new', before, n, y: p.y }; return; }
+  const n = { t: snapTo(M.tick(secAt(p.y))), f, l: 0 }; cur().n.push(n); sel = new Set([n]); refresh(true); drag = { kind: 'new', before, n, y: p.y };
 });
 cv.addEventListener('pointermove', e => {
   const p = pos(e); if (!S) return;
   if (!drag) { const f = laneAt(p.x), h = f >= 0 && f < 5 && hit(p); cv.style.cursor = h ? h.part === 'tail' ? 'ns-resize' : h.part === 'mark' && tool === 'draw' && e.pointerType === 'mouse' ? 'copy' : 'grab' : p.x < geo.x || p.x > geo.x + geo.w ? 'ns-resize' : 'crosshair'; const g = f >= 0 && f < 5 && (!h || h.part === 'mark') ? { f, t: h ? h.n.t : snapTo(M.tick(secAt(p.y))) } : null; if (JSON.stringify(g) !== JSON.stringify(ghost)) { ghost = g; if (!src) draw(); } return; }
   const t = snapTo(M.tick(secAt(p.y)));
-  if (drag.kind === 'box') { drag.x2 = p.x; drag.s2 = secAt(p.y); sel = new Set(drag.add); const a = Math.min(drag.s1, drag.s2), b = Math.max(drag.s1, drag.s2), l = laneAt(Math.min(drag.x1, drag.x2)), r = laneAt(Math.max(drag.x1, drag.x2)); for (const g of groups) if (g.s >= a && g.s <= b) for (const n of g.n) if (n.f === 7 || (n.f >= l && n.f <= r)) sel.add(n); for (const k of marks()) { const s = M.sec(k.t); if (s >= a && s <= b) sel.add(k); } ui(); draw(); }
+  if (drag.kind === 'box') { drag.x2 = p.x; drag.s2 = secAt(p.y); sel = new Set(drag.add); const a = Math.min(drag.s1, drag.s2), b = Math.max(drag.s1, drag.s2), l = laneAt(Math.min(drag.x1, drag.x2)), r = laneAt(Math.max(drag.x1, drag.x2)); for (const g of groups) if (g.s >= a && g.s <= b) for (const n of g.n) if (n.f === 7 || (n.f >= l && n.f <= r)) sel.add(n); for (const k of marks()) { const s = M.sec(k.t); if (s >= a && s <= b) sel.add(k); } selectionChanged(); draw(); }
   else if (drag.kind === 'scroll') seek(drag.now + (p.y - drag.y) / zoom);
-  else if (drag.kind === 'erase') { const h = hit(p); if (h && h.part !== 'body') { wipe([h.n]); drag.any = true; refresh(); } }
+  else if (drag.kind === 'erase') { const h = hit(p); if (h && h.part !== 'body') { wipe([h.n]); drag.any = true; refresh(true); } }
   else if (drag.kind === 'new') { const l = drag.y - p.y > 12 ? Math.max(0, t - drag.n.t) : drag.l || 0; if (l !== drag.n.l) { drag.n.l = l; draw(); } }
   else if (drag.kind === 'tail') { if (!drag.any && Math.abs(p.y - drag.y) < 7) return; const o = drag.base.find(b => b[0] === drag.n), d = Math.max(0, t - drag.n.t) - o[1]; for (const [n, l] of drag.base) if (l || n === drag.n) n.l = Math.max(0, l + d); drag.any = true; draw(); }
-  else if (drag.kind === 'move') { if (!drag.any && Math.hypot(p.x - drag.x, p.y - drag.y) < 7) return; drag.any = true; const to = M.tick(secAt(p.y)) - drag.grab; let dt = Math.abs(to - drag.t) < snapStep() / 2 ? 0 : snapTo(to) - drag.t, df = !(drag.n.f < 5) ? 0 : Math.max(0, Math.min(4, laneAt(p.x))) - drag.base.find(b => b[0] === drag.n)[2]; dt = Math.max(dt, -Math.min(...drag.base.map(b => b[1]))); const fs = drag.base.map(b => b[2]).filter(f => f < 5); if (fs.length) df = Math.max(-Math.min(...fs), Math.min(4 - Math.max(...fs), df)); for (const [n, t, f] of drag.base) { n.t = t + dt; if (f < 5) n.f = f + df; } sortNotes(cur().n); groups = groupsOf(cur().n); for (const g of groups) { g.s = M.sec(g.t); g.kind = 0; } draw(); }
+  else if (drag.kind === 'move') { if (!drag.any && Math.hypot(p.x - drag.x, p.y - drag.y) < 7) return; drag.any = true; const to = M.tick(secAt(p.y)) - drag.grab; let dt = Math.abs(to - drag.t) < snapStep() / 2 ? 0 : snapTo(to) - drag.t, df = !(drag.n.f < 5) ? 0 : Math.max(0, Math.min(4, laneAt(p.x))) - drag.base.find(b => b[0] === drag.n)[2]; dt = Math.max(dt, -Math.min(...drag.base.map(b => b[1]))); const fs = drag.base.map(b => b[2]).filter(f => f < 5); if (fs.length) df = Math.max(-Math.min(...fs), Math.min(4 - Math.max(...fs), df)); if (drag.dt === dt && drag.df === df) return;
+    drag.dt = dt; drag.df = df;
+    for (const [n, t, f] of drag.base) { n.t = t + dt; if (f < 5) n.f = f + df; } sortNotes(cur().n); groups = groupsOf(cur().n); for (const g of groups) { g.s = M.sec(g.t); g.kind = 0; } draw(); }
 });
-const up = e => { if (e && e.pointerId != null) endTap('p' + e.pointerId); if (!drag) return; const d = drag; drag = null; if (e && e.type === 'pointerup' && !d.any && (d.kind === 'move' || d.kind === 'tail' || d.again && d.n.l === d.l)) lastTap = { n: d.n, x: d.x, y: d.y, at: e.timeStamp }; if (d.kind === 'new' || d.any) { if (tool === 'bar') sel.clear(); /* so a pattern goes on every bar, not just this one */ remember(d.before); refresh(); } else { if (d.off) sel.delete(d.n); ui(); draw(); } };
+const up = e => { if (e && e.pointerId != null) endTap('p' + e.pointerId); if (!drag) return; const d = drag; drag = null; if (e && e.type === 'pointerup' && !d.any && (d.kind === 'move' || d.kind === 'tail' || d.again && d.n.l === d.l)) lastTap = { n: d.n, x: d.x, y: d.y, at: e.timeStamp }; if (d.kind === 'new' || d.any) { if (tool === 'bar') sel.clear(); /* so a pattern goes on every bar, not just this one */ remember(d.before);
+    if (d.kind === 'new' || d.kind === 'erase') mappingChanged();
+    else refresh(true); } else { if (d.off) sel.delete(d.n); selectionChanged(); draw(); } };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => { ghost = null; if (!drag && !src) draw(); }); cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('wheel', e => { if (!S) return; e.preventDefault(); if (e.ctrlKey || e.metaKey) { $('zoom').value = zoom = Math.max(90, Math.min(700, zoom * Math.exp(-e.deltaY * .002))); paintRanges(); draw(); } else seek(now - e.deltaY * (e.deltaMode ? 16 : 1) / zoom); }, { passive: false });
 { let on = false; const go = e => { const r = ov.getBoundingClientRect(); seek((e.clientX - r.left) / r.width * len()); }; ov.addEventListener('pointerdown', e => { on = true; ov.setPointerCapture(e.pointerId); go(e); }); ov.addEventListener('pointermove', e => on && go(e)); ov.addEventListener('pointerup', () => on = false); ov.addEventListener('pointercancel', () => on = false); }
 
 // ---------- keys ----------
 const liveKeys = {};
-function startLive(k, f) { const t = snapTo(M.tick(now)), old = cur().n.find(n => n.t === t && n.f === f); if (old) { liveKeys[k] = { n: old, l: old.l, at: now }; return; } remember(); const n = { t, f, l: 0 }; cur().n.push(n); liveKeys[k] = { n, l: 0, at: now }; const at = nextG; refresh(); nextG = Math.max(at, groups.findIndex(g => g.s > now + .02)); if (nextG < 0) nextG = groups.length; const g = groups.find(g => g.t === t); if (g) g.fresh = true; }
+function startLive(k, f, event) { const pressed = inputTime(event), t = snapTo(M.tick(pressed)), old = cur().n.find(n => n.t === t && n.f === f); if (old) { liveKeys[k] = { n: old, l: old.l, at: pressed }; return; } remember(); const n = { t, f, l: 0 }; cur().n.push(n); liveKeys[k] = { n, l: 0, at: pressed }; const at = nextG; refresh(true); nextG = Math.max(at, groups.findIndex(g => g.s > now + .02)); if (nextG < 0) nextG = groups.length; const g = groups.find(g => g.t === t); if (g) g.fresh = true; }
 function growLive(k) { const v = liveKeys[k]; if (now - v.at > .28) v.n.l = Math.max(v.l, snapTo(M.tick(now)) - v.n.t); }
-function endLive(k) { delete liveKeys[k]; refresh(); if (src) { nextG = groups.findIndex(g => g.s > now + .02); if (nextG < 0) nextG = groups.length; } }
+function endLive(k) { delete liveKeys[k]; mappingChanged(); }
 function shiftSel(dt, df) { const a = [...sel], fs = a.map(n => n.f).filter(f => f < 5); if (a.some(n => n.t + dt < 0) || fs.some(f => f + df < 0 || f + df > 4)) return; change(() => a.forEach(n => { n.t += dt; if (n.f < 5) n.f += df; })); }
 const drop = () => { if (sel.size) change(() => wipe([...sel])); };
 const copy = () => { if (!sel.size) return; const a = [...sel], t = Math.min(...a.map(n => n.t)); clip = a.map(n => ({ ...n, t: n.t - t })); say(`Copied ${a.length} note${a.length > 1 ? 's' : ''}`, 1500); };
@@ -239,8 +287,8 @@ addEventListener('keydown', e => {
   if (!S) return; const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey; let used = true;
   if (c) { if (k === 'z') e.shiftKey ? travel(redo, undo) : travel(undo, redo); else if (k === 'y') travel(redo, undo); else if (k === 'c') copy(); else if (k === 'x') { copy(); drop(); } else if (k === 'v' && clip) { const t = snapTo(M.tick(now)); change(() => { const a = clip.map(n => ({ ...n, t: n.t + t })); cur().n.push(...a.filter(n => n.f !== 9)); marks().push(...a.filter(n => n.f === 9)); sel = new Set(a); }); } else if (k === 'a') { sel = new Set(cur().n); ui(); draw(); } else used = false; }
   else if (k === ' ') { if (e.repeat) ; else src ? stop() : play(); }
-  else if (/^[0-5]$/.test(k)) { if (e.repeat) { } else { const f = k === '0' ? 7 : k - 1; if (src) startLive(k, f); else { const t = snapTo(M.tick(now)), o = cur().n.find(n => n.t === t && n.f === f); change(() => { if (o) return wipe([o]); const k = marks().filter(k => k.t === t); wipe(k); const n = { t, f, l: k.length ? k[0].l : 0 }; cur().n.push(n); sel = new Set([n]); }); } } }
-  else if (k === 't') { if (!e.repeat) startTap('key'); } else if (k === 'n') nextMark();
+  else if (/^[0-5]$/.test(k)) { if (e.repeat) { } else { const f = k === '0' ? 7 : k - 1; if (src) startLive(k, f, e); else { const t = snapTo(M.tick(now)), o = cur().n.find(n => n.t === t && n.f === f); change(() => { if (o) return wipe([o]); const k = marks().filter(k => k.t === t); wipe(k); const n = { t, f, l: k.length ? k[0].l : 0 }; cur().n.push(n); sel = new Set([n]); }, true); } } }
+  else if (k === 't') { if (!e.repeat) startTap('key', e); } else if (k === 'n') nextMark();
   else if (k === 'delete' || k === 'backspace') drop(); else if (k === 'escape') { sel.clear(); ui(); draw(); }
   else if (k === 'arrowup' || k === 'arrowdown') { const d = k === 'arrowup' ? 1 : -1; if (e.shiftKey && sel.size && !src) shiftSel(d * snapStep(), 0); else seek(M.sec(Math.max(0, snapTo(M.tick(now)) + d * Math.max(snapStep(), S.res / 8)))); }
   else if ((k === 'arrowleft' || k === 'arrowright') && (sel.size === 1 || e.shiftKey && sel.size)) shiftSel(0, k === 'arrowright' ? 1 : -1); else used = false;
@@ -251,15 +299,19 @@ addEventListener('blur', () => { for (const k in tapping) endTap(k); for (const 
 
 // ---------- tapping, then patterns ----------
 const tapping = {}; let pass = [], startF = 0;
-function startTap(id) {
+function startTap(id, event) {
   if (!S || !buf) return; if (!src) { play(); return; } if (tapping[id]) return;
-  const s = heard(), t = snapTo(M.tick(s)); remember(); let k = marks().find(k => k.t === t); if (!k) { k = { t, f: 9, l: 0 }; marks().push(k); } tapping[id] = { k, at: s }; if (!pass.includes(k)) pass.push(k); $('pad').classList.add('on'); refresh();
+  const s = inputTime(event), t = snapTo(M.tick(s)); remember(); let k = marks().find(k => k.t === t); if (!k) { k = { t, f: 9, l: 0 }; const list = marks();
+    let i = list.length;
+    while (i && list[i - 1].t > t) i--;
+    list.splice(i, 0, k);
+  } tapping[id] = { k, at: s }; if (!pass.includes(k)) pass.push(k); $('pad').classList.add('on'); mappingChanged();
 }
 function growTap(id) { const v = tapping[id]; if (now - v.at > .3) v.k.l = Math.max(0, snapTo(M.tick(now)) - v.k.t); }
-function endTap(id) { if (!tapping[id]) return; delete tapping[id]; $('pad').classList.remove('on'); refresh(); }
+function endTap(id) { if (!tapping[id]) return; delete tapping[id]; $('pad').classList.remove('on'); mappingChanged(); }
 function nextMark() { const a = marks(); if (!a.length) return say('No taps waiting. Press Tap while the song plays to add some.'); if (src) stop(); const k = a.find(k => M.sec(k.t) > now + .004) || a[0]; sel.clear(); seek(M.sec(k.t)); ui(); }
 let armed = false; // touch browsers only allow sound to start when the finger lifts
-$('pad').addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); try { $('pad').setPointerCapture(e.pointerId); } catch { } if (src) startTap('p' + e.pointerId); else armed = true; });
+$('pad').addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); try { $('pad').setPointerCapture(e.pointerId); } catch { } if (src) startTap('p' + e.pointerId, e); else armed = true; });
 for (const v of ['pointerup', 'pointercancel']) $('pad').addEventListener(v, e => endTap('p' + e.pointerId)); $('pad').addEventListener('contextmenu', e => e.preventDefault());
 $('pad').addEventListener('click', e => { if (armed) { armed = false; if (!src) play(); } else if (!e.detail) { startTap('kb'); endTap('kb'); } });
 // each pattern gives fret(s) for the i-th note, counted from the fret it starts on

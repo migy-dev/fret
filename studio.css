@@ -308,3 +308,7 @@ output {float:right;color:var(--accent)}
   #tips {min-height:36px}
   .history button {font-size:12px}
 }
+
+/* A short tap can finish before a button transition does. */
+#pad, #calTap {transition:none}
+#pad.on {background:var(--accent);color:#11251f}
