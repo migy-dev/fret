@@ -175,6 +175,27 @@ function buildFromRhythm(list, level, an, grid, res, opts) {
   return { d, sections: auto.sections, set: new Set(all.filter(k => k.fs).map(k => k.t)) };
 }
 
+// One difficulty made a little easier or harder. D: { n, sp }; more: note lists to take extra notes from, best first.
+// Changes are spread over the song, so no single part turns into a wall of notes or an empty hole.
+function relevel(D, up, { M, res, level, more, an, pad }) {
+  const G = groupsOf(sortNotes(D.n.map(n => ({ ...n })))), bar = 4 * res, win = t => Math.floor(t / (2 * bar)), sec = t => M.sec(t), step = Math.max(2, Math.round(G.length * .17)), top = level === 'Easy' ? 2 : level === 'Medium' ? 3 : 4;
+  const metric = t => t % bar === 0 ? 1 : t % res === 0 ? .8 : t % (res / 2) === 0 ? .45 : .1, loud = new Map(); if (an) for (const [l, w] of [[an.guitar || [], .5], [an.snare, .35], [an.kick, .35], [an.melody, .35]]) for (const h of l) { const t = Math.round(M.tick(h.t + pad) / (res / 4)) * res / 4; loud.set(t, (loud.get(t) || 0) + w * Math.min(1.2, h.s)); }
+  const worth = t => metric(t) + (loud.get(t) || 0), tally = l => { const m = new Map(); for (const g of l) m.set(win(g.t), (m.get(win(g.t)) || 0) + 1); return m; }, len = g => Math.max(...g.n.map(n => n.l));
+  let out = G, changed = 0;
+  if (up) {
+    const cand = new Map(); more.forEach((l, i) => { for (const g of groupsOf(sortNotes([...l]))) if (!cand.has(g.t)) cand.set(g.t, { t: g.t, n: [{ ...g.n[0], f: Math.min(compress(g.n[0].f, level), g.n[0].f > 4 ? 7 : top), l: 0 }], w: worth(g.t) + .8 * (more.length - i) }); });
+    const list = [...cand.values()].sort((a, b) => b.w - a.w || a.t - b.t), had = tally(G), used = new Map(), room = w => Math.max(1, Math.ceil((had.get(w) || 0) * .34)); out = [...G];
+    const at = t => { let a = 0, z = out.length; while (a < z) { const c = a + z >> 1; if (out[c].t < t) a = c + 1; else z = c; } return a; };
+    for (const gap of [.5, .36, .29, .22, .17, .13, .1]) { if (changed >= step || gap < { Easy: .3, Medium: .17, Hard: .12, Expert: .09 }[level]) break; for (const c of list) { if (changed >= step) break; const i = at(c.t), p = out[i - 1], x = out[i]; if (x && x.t === c.t || (used.get(win(c.t)) || 0) >= room(win(c.t))) continue; if (p && (sec(c.t) - sec(p.t) < gap - .012 || c.t < p.t + len(p) + res / 8) || x && sec(x.t) - sec(c.t) < gap - .012) continue; out.splice(i, 0, c); used.set(win(c.t), (used.get(win(c.t)) || 0) + 1); changed++; } }
+    if (level !== 'Easy') { let k = Math.max(1, Math.round(G.length * .05)); for (const g of G.filter(g => g.n.length === 1 && g.n[0].f < 5 && g.t % res === 0).sort((a, b) => worth(b.t) - worth(a.t) || a.t - b.t)) { if (!k) break; if (!changed && !G.length) break; const n = g.n[0], f = n.f + 2 <= top ? n.f + 2 : n.f - 2; if (f < 0) continue; g.n.push({ ...n, f }); k--; changed++; } }
+  } else {
+    const min = 8, had = tally(G), used = new Map(), gone = new Set(), room = w => Math.max(1, Math.ceil((had.get(w) || 0) * .3)), near = i => Math.min(i ? sec(G[i].t) - sec(G[i - 1].t) : 9, i < G.length - 1 ? sec(G[i + 1].t) - sec(G[i].t) : 9), rank = G.map((g, i) => ({ i, t: g.t, w: worth(g.t) + (len(g) ? 1.2 : 0) + 1.5 * Math.min(1, near(i)) })).sort((a, b) => a.w - b.w || a.t - b.t);
+    for (const pass of [0, 1]) for (const r of rank) { if (changed >= step || G.length - changed <= min) break; const w = win(r.t); if (gone.has(r.i) || (used.get(w) || 0) >= room(w) || !pass && (gone.has(r.i - 1) || gone.has(r.i + 1))) continue; gone.add(r.i); used.set(w, (used.get(w) || 0) + 1); changed++; }
+    out = G.filter((_, i) => !gone.has(i)); let k = Math.round(out.filter(g => g.n.length > 1).length * .25) || (out.some(g => g.n.length > 1) ? 1 : 0); for (const g of out.filter(g => g.n.length > 1).sort((a, b) => worth(a.t) - worth(b.t))) { if (!k) break; g.n.length = g.n.length - 1; k--; changed++; }
+  }
+  return changed ? { ...D, n: tidy(out.flatMap(g => g.n)) } : null;
+}
+
 function starPower(notes, res) {
   const bar = 4 * res, g = groupsOf(notes), sp = []; if (!g.length) return sp; const last = g[g.length - 1].t; let b = Math.ceil(g[0].t / bar) + 3;
   while ((b + 3) * bar < last) { const a = b * bar, n = g.filter(x => x.t >= a && x.t < a + 2 * bar); if (n.length >= 5) { const z = n[n.length - 1]; sp.push({ t: n[0].t, l: z.t - n[0].t + res / 8 }); b += 11; } else b++; }
