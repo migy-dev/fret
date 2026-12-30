@@ -4,13 +4,13 @@
 <link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Fret"><meta name="theme-color" content="#14171f">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="studio.css?v=9">
+<link rel="stylesheet" href="studio.css?v=10">
 </head><body>
 
 <div id="app" data-view="stage">
 <header><h1><svg width="34" height="32" viewBox="0 0 34 32" aria-hidden="true"><path fill="currentColor" d="M8 3h26l-2 6H6zm-3 10h20l-2 6H3zm-3 10h9l-2 6H0z"/></svg>Fret</h1>
 <input type="text" id="title" aria-label="Song title" placeholder="Song title"><input type="text" id="artist" aria-label="Artist" placeholder="Artist"><span class="sp"></span>
-<button id="help" aria-haspopup="dialog">Help</button><button id="tapMode">Tap mode</button><button id="open">Add song</button><button id="save" class="main">Export<span> for Clone Hero</span></button>
+<button id="help" aria-haspopup="dialog">Help</button><button id="open">Add song</button><button id="save" class="main">Export<span> for Clone Hero</span></button>
 <input type="file" id="file" hidden multiple accept="audio/*,video/*,.ogg,.opus,.flac,.zip,.chart,.ini"></header>
 <div id="workspace">
 <div id="toolbar">
@@ -69,22 +69,26 @@
 </nav>
 
 
-<div id="tapBar" hidden><span id="tapN"></span><button id="tapStop">Play</button><button id="tapBack">Redo last 5 sec</button><select id="tapLv" aria-label="How hard is your rhythm"><option value="Easy">Easy taps</option><option value="Medium">Medium taps</option><option value="Hard">Hard taps</option><option value="Expert" selected>Expert taps</option></select><button id="tapGo" class="main">Make my chart</button><button id="tapDone">Exit</button></div>
 <footer><div class="tr"><div class="transport"><button id="rewind" aria-label="Go to start" title="Go to start"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h2v12H2zm12 0v12L5 8z"/></svg></button><button id="play" title="Play or pause (Space)" class="main">Play</button><div class="history"><button id="undo" title="Undo (Ctrl Z)">Undo</button><button id="redo" title="Redo (Ctrl Y)">Redo</button></div></div><span id="time">0:00.0</span>
 <label>Speed <select id="speed"><option value="1">100%</option><option value=".75">75%</option><option value=".5">50%</option><option value=".25">25%</option></select></label>
 <label>Snap <select id="snap"><option value="4">1/4</option><option value="8">1/8</option><option value="12">1/12</option><option value="16" selected>1/16</option><option value="24">1/24</option><option value="32">1/32</option><option value="0">Off</option></select></label>
 <label>Zoom <input type="range" id="zoom" min="90" max="700" value="250"></label><label>Song <input type="range" id="vol" min="0" max="100" value="80"></label><label>Note clicks <input type="range" id="clap" min="0" max="100" value="45"></label></div>
-<canvas id="ov" aria-label="Whole song. Click to jump."></canvas></footer>
+<div id="area" role="group" aria-label="Picked area" hidden>
+<button id="suggest" class="main" data-ideas="off">Suggest notes</button><button id="areaClear" data-ideas="off">Clear notes</button>
+<button id="ideaPrev" data-ideas="on" aria-label="Previous idea">‹</button><p data-ideas="on" aria-live="polite"><strong id="ideaName"></strong><span id="ideaCount"></span></p><button id="ideaNext" data-ideas="on" aria-label="Next idea">›</button>
+<button id="areaPlay">Loop</button><button id="ideaKeep" class="main" data-ideas="on">Keep</button><button id="areaClose" data-ideas="off" aria-label="Close">×</button></div>
+<canvas id="ov" aria-label="Whole song. Tap to jump, drag to pick an area, or tap a part's name to pick that part."></canvas></footer>
 </div><div id="cal" hidden><h2>Headphone check</h2><p id="calT"></p><button id="calTap">Start</button><div class="row"><button id="calZ">Remove adjustment</button><button id="calX">Close</button></div></div><div id="toast" hidden role="status"></div>
 <dialog id="guide" aria-labelledby="guideTitle">
 <div class="guideHead"><h2 id="guideTitle">Getting started</h2><button id="closeHelp" autofocus>Close</button></div>
 <ol>
 <li><strong>Choose a song</strong><p>Try the practice loop or choose Add song to generate notes from your own audio. Practice edits disappear when you reload.</p></li>
 <li><strong>Find a section</strong><p>Press Play and click the bottom timeline to jump. Slow down with Speed for tricky passages.</p></li>
+<li><strong>Get new ideas for a part</strong><p>Drag across the bottom timeline, tap a part’s name, or right-click it, then press Suggest notes. Use the arrows to flip through ideas, Loop to hear them, and Keep the one you like.</p></li>
 <li><strong>Edit the chart</strong><p>Choose Draw and press a lane to add a note. Drag up for a sustain. Select moves notes and Erase removes them. Double-tap a note or white bar to delete it. Undo reverses an edit.</p></li>
 <li><strong>Export for Clone Hero</strong><p>Export downloads a ZIP. Unpack it into the game’s Songs folder and scan for songs.</p></li>
 </ol>
 <details><summary>Keyboard shortcuts</summary><dl id="keys"><dt>Space</dt><dd>Play or pause</dd><dt>1 to 5</dt><dd>Add a fret at the line. Works while playing; hold for a held note</dd><dt>0</dt><dd>Open note</dd><dt>T</dt><dd>Tap a blank mark while playing</dd><dt>N</dt><dd>Jump to the next tap</dd><dt>↑ ↓</dt><dd>Step through time</dd><dt>← →</dt><dd>Move the selected note across frets</dd><dt>Shift + click</dt><dd>Select more than one note or tap</dd><dt>Shift + drag</dt><dd>Move the selected ones together, or draw a box on empty space</dd><dt>Shift + arrows</dt><dd>Move everything selected</dd><dt>Double-click</dt><dd>Delete a note or white bar. Right-click works too</dd><dt>Ctrl + C, X, V</dt><dd>Copy, cut, paste at the line</dd><dt>Ctrl + Z, Y</dt><dd>Undo, redo</dd><dt>Ctrl + scroll</dt><dd>Zoom</dd></dl></details>
 </dialog>
-<script src="chart.js?v=8"></script><script src="style.js?v=8"></script><script src="files.js?v=8"></script><script src="app.js?v=10"></script>
+<script src="chart.js?v=8"></script><script src="style.js?v=8"></script><script src="files.js?v=8"></script><script src="app.js?v=11"></script>
 </body></html>
