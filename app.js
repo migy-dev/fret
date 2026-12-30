@@ -1,6 +1,6 @@
 // The editor: state, playback, drawing, mouse/keys, open and save.
 const $ = id => document.getElementById(id), cv = $('cv'), cx = cv.getContext('2d'), ov = $('ov'), ox = ov.getContext('2d');
-const COL = ['#2fae52', '#dc3532', '#f5c21d', '#3580e6', '#f07d1e'], DARK = ['#176a2e', '#8b1a19', '#a07a05', '#1a4b94', '#9c4a08'], OPEN = '#b05be0';
+const COL = ['#40dc8b', '#ff6075', '#ffda50', '#509cff', '#ff9848'], DARK = ['#176a2e', '#8b1a19', '#a07a05', '#1a4b94', '#9c4a08'], OPEN = '#b05be0';
 const NAMES = ['green', 'red', 'yellow', 'blue', 'orange'];
 let S = null, M = null, an = null, song = null, buf = null, extras = [], ini = null, audioAsIs = false;
 let diff = 'Expert', tool = 'draw', now = 0, zoom = 250, sel = new Set(), undo = [], redo = [], clip = null, groups = [], isDemo = false, waves = null;
@@ -16,6 +16,7 @@ function remember(before) { undo.push(before || frozen()); if (undo.length > 80)
 function change(fn) { const b = frozen(); fn(); remember(b); refresh(); }
 function travel(from, to) { if (!from.length) return; to.push(frozen()); const sec = now - S.pad; Object.assign(S, JSON.parse(from.pop())); sel.clear(); refresh(); seek(sec + S.pad); }
 function refresh() {
+  paintRanges();
   M = new TempoMap(S.tempo, S.res); const D = cur();
   sortNotes(D.n); for (let i = D.n.length - 1; i > 0; i--) { const a = D.n[i], b = D.n[i - 1]; if (a.t === b.t && a.f === b.f) { const gone = sel.has(b) && !sel.has(a) ? a : b, kept = gone === a ? b : a; kept.l = Math.max(a.l, b.l); D.n.splice(D.n.indexOf(gone), 1); sel.delete(gone); } }
   { const m = new Map(); for (const k of marks()) { const o = m.get(k.t); if (o) { o.l = Math.max(o.l, k.l); if (sel.delete(k)) sel.add(o); } else m.set(k.t, k); } D.m = [...m.values()].sort((a, b) => a.t - b.t); }
@@ -24,10 +25,25 @@ function refresh() {
   ui(); drawOverview(); keep(); draw();
 }
 function ui() {
+  $('selection').hidden = !sel.size;
+  $('noteProperties').hidden = !sel.size;
+  $('activeDiff').textContent = diff;
+  $('practice').hidden = !isDemo;
+  $('stats').replaceChildren(...[
+    [groups.length, 'Notes / chords'],
+    [cur().n.filter(n => n.l).length, 'Held'],
+    [cur().sp.length, 'Star power']
+  ].map(([value, label]) => {
+    const stat = document.createElement('span');
+    const n = document.createElement('strong');
+    n.textContent = value;
+    stat.append(n, label);
+    return stat;
+  }));
   $('count').textContent = cur().n.length ? `${groups.length} notes and chords, ${cur().n.filter(n => n.l).length} held, ${cur().sp.length} star power` : 'No notes yet';
   document.querySelectorAll('#diffs button').forEach(b => b.setAttribute('aria-selected', b.dataset.d === diff)); document.querySelectorAll('#tools button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool)); $('bars').setAttribute('aria-pressed', tool === 'bar'); $('bars').textContent = tool === 'bar' ? 'Done with bars' : 'Add white bars'; document.querySelectorAll('#follow button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === settings.follow));
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; for (const i of ['del', 'force', 'tap', 'star']) $(i).disabled = !sel.size; $('derive').disabled = !S.d.Expert.n.length; $('auto').disabled = !an;
-  tapUi(); $('selT').textContent = sel.size ? sel.size === 1 ? '1 selected. Drag to move it, or pull the end of a held note.' : `${sel.size} selected. Hold Shift and drag to move them together. A plain click picks just one.` : { draw: 'Click a lane to add a note. Drag up to hold it.', select: 'Drag a box around notes, or click one.', erase: 'Click or sweep over notes to remove them.', bar: 'Tap the board to add a white bar. Drag up to hold it, drag a bar to move it, double-tap to delete it.' }[tool];
+  tapUi(); $('selT').textContent = sel.size ? sel.size === 1 ? '1 selected. Drag to move it, or pull the end of a held note.' : `${sel.size} selected. Hold Shift and drag to move them together. A plain click picks just one.` : { draw: 'Press a lane to add a note. Drag up to hold it.', select: 'Drag a box around notes, or click one.', erase: 'Click or sweep over notes to remove them.', bar: 'Tap the board to add a white bar. Drag up to hold it, drag a bar to move it, double-tap to delete it.' }[tool];
   $('tempoT').textContent = S.tempo.length > 1 ? `Live tempo: ${S.tempo.length} small changes follow the band. Typing a BPM replaces them.` : 'One steady tempo for the whole song.';
   if (document.activeElement !== $('bpm')) $('bpm').value = M.bpm(M.tick(now)); for (const i of ['title', 'artist']) if (document.activeElement !== $(i)) $(i).value = S[i];
 }
@@ -81,32 +97,46 @@ function loop() {
 let W = 0, H = 0, geo = {};
 const yOf = s => geo.line - (s - now) * zoom, secAt = y => now + (geo.line - y) / zoom;
 function size() { const d = Math.min(2, devicePixelRatio || 1); for (const [c, x] of [[cv, cx], [ov, ox]]) { const r = c.getBoundingClientRect(); c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); x.setTransform(d, 0, 0, d, 0, 0); } W = cv.clientWidth; H = cv.clientHeight;
-  const tm = tapMode, tall = tm && W < 600, pad = tall ? 0 : tm ? W * .5 : Math.max(74, Math.min(180, W * 0.19)), guide = tm ? 0 : Math.min(170, W * (W < 520 ? 0.2 : 0.25)), hw = Math.min(430, W - guide - pad - 44), x = Math.round(guide + Math.max(6, (W - guide - pad - 34 - hw) / 2)); $('pad').style.width = tm ? '' : pad - 16 + 'px'; $('bars').style.width = pad - 16 + 'px'; geo = { guide, x, w: hw, lane: hw / 5, right: W - pad, line: tall ? H * .4 : H - Math.max(70, H * 0.16) }; if (S) { drawOverview(); draw(); } }
+  const tm = tapMode, tall = tm && matchMedia('(max-width:599px)').matches, pad = tall ? 0 : tm ? W * .5 : Math.max(74, Math.min(180, W * 0.19)), guide = tm ? 0 : Math.min(170, W * (W < 520 ? 0.2 : 0.25)), hw = Math.min(460, W - guide - pad - 44), x = Math.round(guide + Math.max(6, (W - guide - pad - 34 - hw) / 2)); $('pad').style.width = tm ? '' : pad - 16 + 'px'; $('bars').style.width = pad - 16 + 'px'; geo = { guide, x, w: hw, lane: hw / 5, right: W - pad, line: tall ? H * .4 : H - Math.max(70, H * 0.16) }; if (S) { drawOverview(); draw(); } }
 function round(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
 let draw = function () {
   if (!S || !M || !W) return; const { x, w, lane, line, guide } = geo, c = cx, lo = secAt(H + 30), hi = secAt(-30), tLo = Math.max(0, M.tick(lo)), tHi = M.tick(hi);
   c.clearRect(0, 0, W, H); c.textBaseline = 'middle';
-  // rosewood
-  const wood = c.createLinearGradient(x, 0, x + w, 0); wood.addColorStop(0, '#4b2a1f'); wood.addColorStop(.5, '#5d3627'); wood.addColorStop(1, '#4b2a1f'); c.fillStyle = wood; c.fillRect(x, 0, w, H);
-  c.save(); c.beginPath(); c.rect(x, 0, w, H); c.clip(); c.lineWidth = 1; for (let i = 0; i < 15; i++) { c.strokeStyle = i % 3 ? 'rgba(25,8,4,.20)' : 'rgba(255,190,140,.06)'; const gx = x + (i * 71 % 100) / 100 * w; c.beginPath(); for (let y = -40; y <= H + 40; y += 40) c.lineTo(gx + Math.sin((y - now * zoom) / 170 + i * 2) * 5, y); c.stroke(); } c.restore();
+  // Alternate lane shades and draw separators at the actual hit boundaries.
+  for (let i = 0; i < 5; i++) {
+    c.fillStyle = i % 2 ? '#191e29' : '#1e2430';
+    c.fillRect(x + i * lane, 0, lane, H);
+    c.fillStyle = '#383f50';
+    c.fillRect(x + i * lane, 0, 1, H);
+  }
+  c.fillStyle = '#383f50';
+  c.fillRect(x + w, 0, 1, H);
   for (const s of cur().sp) { const a = yOf(M.sec(s.t)), b = yOf(M.sec(s.t + s.l)); if (a < -20 || b > H + 20) continue; c.fillStyle = 'rgba(120,215,255,.11)'; c.fillRect(x, b - 9, w, a - b + 18); c.fillStyle = '#9fe3ff'; c.fillRect(x, b - 9, 4, a - b + 18); c.fillRect(x + w - 4, b - 9, 4, a - b + 18); }
   // frets: bars, beats, snap lines
   const res = S.res, st = snapStep() > 1 && zoom * M.sec(snapStep()) > 11 ? snapStep() : res; let bar = 1;
   for (let i = 0; i < S.ts.length; i++) { const a = S.ts[i], z = S.ts[i + 1] ? S.ts[i + 1].t : Infinity, beat = res * 4 / (a.d || 4), B = beat * a.n; if (a.t > tHi) break;
-    if (z > tLo) { const from = a.t + Math.max(0, Math.floor((tLo - a.t) / B)) * B; for (let k = 0, t = from; t <= tHi && t < z; k++, t = from + k * st) { const y = yOf(M.sec(t)), q = (t - a.t) % B === 0, b = (t - a.t) % beat === 0; c.fillStyle = q ? '#efe3d2' : b ? 'rgba(239,227,210,.42)' : 'rgba(239,227,210,.11)'; c.fillRect(x, y - (q ? 1.5 : .5), w, q ? 3 : 1);
-      if (q) { c.fillStyle = '#cfaea4'; c.font = '600 13px Saira,sans-serif'; c.textAlign = 'left'; c.fillText(bar + Math.round((t - a.t) / B), x + w + 9, y); } } }
+    if (z > tLo) { const from = a.t + Math.max(0, Math.floor((tLo - a.t) / B)) * B; for (let k = 0, t = from; t <= tHi && t < z; k++, t = from + k * st) { const y = yOf(M.sec(t)), q = (t - a.t) % B === 0, b = (t - a.t) % beat === 0; c.fillStyle = q ? '#8793a9' : b ? 'rgba(190,207,235,.42)' : 'rgba(190,207,235,.11)'; c.fillRect(x, y - (q ? 1.5 : .5), w, q ? 3 : 1);
+      if (q) { c.fillStyle = '#acb6ca'; c.font = '600 13px "Segoe UI",sans-serif'; c.textAlign = 'left'; c.fillText(bar + Math.round((t - a.t) / B), x + w + 9, y); } } }
     bar += Math.round((Math.min(z, 1e9) - a.t) / B); }
-  c.fillStyle = 'rgba(240,230,215,.5)'; for (let i = 0; i < 5; i++) c.fillRect(x + (i + .5) * lane - .75, 0, 1.5, H);
+  c.fillStyle = 'rgba(175,191,215,.15)'; for (let i = 0; i < 5; i++) c.fillRect(x + (i + .5) * lane - .75, 0, 1.5, H);
   drawGuide(lo, hi);
-  for (const e of S.events) if (e.x.startsWith('section ') && e.t >= tLo - res && e.t <= tHi) { const y = yOf(M.sec(e.t)); c.font = '700 17px "Saira Condensed",sans-serif'; c.textAlign = 'left'; const n = e.x.slice(8), tw = c.measureText(n).width, bx = Math.min(x + w + 34, geo.right - tw - 10); c.fillStyle = '#ffd23c'; round(c, bx - 7, y - 12, tw + 14, 24, 5); c.fill(); c.fillStyle = '#2a0c0e'; c.fillText(n, bx, y + 1); }
+  for (const e of S.events) if (e.x.startsWith('section ') && e.t >= tLo - res && e.t <= tHi) { const y = yOf(M.sec(e.t)); c.font = '700 17px "Segoe UI",sans-serif'; c.textAlign = 'left'; const n = e.x.slice(8), tw = c.measureText(n).width, bx = Math.min(x + w + 34, geo.right - tw - 10); c.fillStyle = '#ffd23c'; round(c, bx - 7, y - 12, tw + 14, 24, 5); c.fill(); c.fillStyle = '#2a0c0e'; c.fillText(n, bx, y + 1); }
   // strike line
-  c.fillStyle = 'rgba(20,8,6,.55)'; c.fillRect(x, line - 13, w, 26); c.fillStyle = '#ffd23c'; c.fillRect(x - 8, line - 1.5, w + 16, 3);
+  c.fillStyle = 'rgba(6,9,16,.55)'; c.fillRect(x, line - 13, w, 26); c.fillStyle = '#ffd23c'; c.fillRect(x - 8, line - 1.5, w + 16, 3);
   const lit = new Set(); for (const g of groups) { if (g.s > now + .01) break; if (g.s > now - .09 || g.n.some(n => n.l && M.sec(n.t + n.l) > now)) for (const n of g.n) if (g.s > now - .09 || M.sec(n.t + n.l) > now) lit.add(n.f); }
-  for (let i = 0; i < 5; i++) { const px = x + (i + .5) * lane; c.lineWidth = 4; c.strokeStyle = COL[i]; c.fillStyle = src && (lit.has(i) || lit.has(7)) ? COL[i] : '#1a0d0a'; round(c, px - lane * .36, line - 11, lane * .72, 22, 11); c.fill(); c.stroke(); }
+  for (let i = 0; i < 5; i++) { const px = x + (i + .5) * lane; c.lineWidth = 4; c.strokeStyle = COL[i]; c.fillStyle = src && (lit.has(i) || lit.has(7)) ? COL[i] : '#0b0e15'; round(c, px - lane * .36, line - 11, lane * .72, 22, 11); c.fill(); c.stroke(); }
   // held tails first, then heads
   const vis = groups.filter(g => g.s <= hi && (g.s >= lo || g.n.some(n => n.l && g.t + n.l >= tLo)));
   for (const g of vis) for (const n of g.n) if (n.l) { const a = yOf(g.s), b = yOf(M.sec(n.t + n.l)), on = sel.has(n); c.fillStyle = n.f === 7 ? OPEN : COL[n.f]; const px = n.f === 7 ? x + w / 2 : x + (n.f + .5) * lane, tw = n.f === 7 ? w * .5 : 13; c.globalAlpha = n.f === 7 ? .45 : .92; round(c, px - tw / 2, b, tw, a - b, 5); c.fill(); c.globalAlpha = 1; c.fillStyle = on ? '#fff' : 'rgba(255,255,255,.75)'; round(c, px - 11, b - 2.5, 22, 5, 2.5); c.fill(); }
-  for (const k of marks()) { if (k.t > tHi || k.t + k.l < tLo) continue; const y = yOf(M.sec(k.t)), on = sel.has(k); if (k.l) { const b = yOf(M.sec(k.t + k.l)); c.fillStyle = on ? 'rgba(255,210,60,.38)' : 'rgba(246,237,226,.28)'; round(c, x + w * .3, b, w * .4, y - b, 6); c.fill(); } c.fillStyle = 'rgba(20,8,6,.6)'; round(c, x + 3, y - 7, w - 6, 16, 8); c.fill(); c.fillStyle = on ? '#ffd23c' : '#f6ede2'; round(c, x + 5, y - 5, w - 10, 10, 5); c.fill(); }
+  if (!tapMode && H - line > 50) {
+    c.font = '600 12px "Segoe UI",sans-serif';
+    c.textAlign = 'center';
+    for (let i = 0; i < 5; i++) {
+      c.fillStyle = COL[i];
+      c.fillText(i + 1, x + (i + .5) * lane, line + 34);
+    }
+  }
+  for (const k of marks()) { if (k.t > tHi || k.t + k.l < tLo) continue; const y = yOf(M.sec(k.t)), on = sel.has(k); if (k.l) { const b = yOf(M.sec(k.t + k.l)); c.fillStyle = on ? 'rgba(255,210,60,.38)' : 'rgba(246,237,226,.28)'; round(c, x + w * .3, b, w * .4, y - b, 6); c.fill(); } c.fillStyle = 'rgba(6,9,16,.6)'; round(c, x + 3, y - 7, w - 6, 16, 8); c.fill(); c.fillStyle = on ? '#ffd23c' : '#e4eafa'; round(c, x + 5, y - 5, w - 10, 10, 5); c.fill(); }
   for (const g of vis) for (const n of g.n) head(c, n.f, yOf(g.s), g.kind, sel.has(n), 1);
   if (ghost && !src && tool === 'bar' && !drag) { c.fillStyle = 'rgba(246,237,226,.4)'; round(c, x + 5, yOf(M.sec(ghost.t)) - 5, w - 10, 10, 5); c.fill(); }
   if (ghost && !src && tool === 'draw' && !drag) head(c, ghost.f, yOf(M.sec(ghost.t)), 0, false, .4);
@@ -117,26 +147,26 @@ function head(c, f, y, kind, on, al) {
   const { x, w, lane } = geo; c.globalAlpha = al;
   if (f === 7) { c.fillStyle = OPEN; round(c, x + 4, y - 6, w - 8, 12, 6); c.fill(); if (kind) { c.fillStyle = '#fff'; round(c, x + 14, y - 2, w - 28, 4, 2); c.fill(); } if (on) { c.strokeStyle = '#fff'; c.lineWidth = 3; round(c, x + 2, y - 8, w - 4, 16, 8); c.stroke(); } c.globalAlpha = 1; return; }
   const px = x + (f + .5) * lane, r = lane * .38; c.fillStyle = 'rgba(15,5,3,.5)'; round(c, px - r, y - 8, r * 2, 21, 10); c.fill(); c.fillStyle = DARK[f]; round(c, px - r, y - 10, r * 2, 21, 10); c.fill(); c.fillStyle = COL[f]; round(c, px - r, y - 11, r * 2, 17, 8.5); c.fill();
-  c.fillStyle = kind === 2 ? '#1a0d0a' : '#fff'; const q = r * (kind ? .68 : .36); round(c, px - q, y - 7.5, q * 2, 9, 4.5); c.fill(); if (!kind) { c.fillStyle = 'rgba(0,0,0,.35)'; round(c, px - q * .5, y - 5, q, 4, 2); c.fill(); }
+  c.fillStyle = kind === 2 ? '#0b0e15' : '#fff'; const q = r * (kind ? .68 : .36); round(c, px - q, y - 7.5, q * 2, 9, 4.5); c.fill(); if (!kind) { c.fillStyle = 'rgba(0,0,0,.35)'; round(c, px - q * .5, y - 5, q, 4, 2); c.fill(); }
   if (on) { c.strokeStyle = '#fff'; c.lineWidth = 3; round(c, px - r - 3, y - 14, r * 2 + 6, 27, 13); c.stroke(); } c.globalAlpha = 1;
 }
 // Left of the neck: the waveform and what the listener heard, so you can see where things are played.
 function drawGuide(lo, hi) {
-  const { guide } = geo, c = cx, half = guide / 2; if (!guide) return; c.fillStyle = '#26130f'; c.fillRect(0, 0, guide, H);
-  if (waves) { const m = half / 2, step = 2; c.fillStyle = '#c98f6b'; for (let y = 0; y < H; y += step) { const a = Math.floor((secAt(y + step) - S.pad) * waves.r), b = Math.max(a + 1, Math.floor((secAt(y) - S.pad) * waves.r)); let v = 0; for (let i = Math.max(0, a); i < b && i < waves.p.length; i++) v = Math.max(v, waves.p[i]); c.fillRect(m - v * (m - 4), y, v * (m - 4) * 2, step); } }
+  const { guide } = geo, c = cx, half = guide / 2; if (!guide) return; c.fillStyle = '#10131b'; c.fillRect(0, 0, guide, H);
+  if (waves) { const m = half / 2, step = 2; c.fillStyle = '#60daca'; for (let y = 0; y < H; y += step) { const a = Math.floor((secAt(y + step) - S.pad) * waves.r), b = Math.max(a + 1, Math.floor((secAt(y) - S.pad) * waves.r)); let v = 0; for (let i = Math.max(0, a); i < b && i < waves.p.length; i++) v = Math.max(v, waves.p[i]); c.fillRect(m - v * (m - 4), y, v * (m - 4) * 2, step); } }
   if (an) { const hits = (l, x, w, col, k) => { c.fillStyle = col; for (const h of l) { const s = h.t + S.pad; if (s < lo) continue; if (s > hi) break; if (h.s < k) continue; c.fillRect(x, yOf(s) - 2, w, 4); } };
-    c.fillStyle = '#f6ede2'; for (const n of an.melody) { if (n.t + S.pad > hi) break; if (n.e + S.pad < lo) continue; const y = yOf(n.t + S.pad), px = half + 6 + Math.max(0, Math.min(1, (n.p - 45) / 42)) * (half - 46); round(c, px, yOf(n.e + S.pad), 9, Math.max(4, y - yOf(n.e + S.pad)), 3); c.fill(); }
+    c.fillStyle = '#e4eafa'; for (const n of an.melody) { if (n.t + S.pad > hi) break; if (n.e + S.pad < lo) continue; const y = yOf(n.t + S.pad), px = half + 6 + Math.max(0, Math.min(1, (n.p - 45) / 42)) * (half - 46); round(c, px, yOf(n.e + S.pad), 9, Math.max(4, y - yOf(n.e + S.pad)), 3); c.fill(); }
     hits(an.kick, guide - 28, 11, '#ff8a5c', .65); hits(an.snare, guide - 14, 11, '#ffd23c', .7); }
 }
-function head2() { const { guide } = geo, c = cx; if (guide < 90) return; c.fillStyle = 'rgba(38,19,15,.94)'; c.fillRect(0, 0, guide, 26); c.font = '500 13px Saira,sans-serif'; c.textAlign = 'center'; c.fillStyle = '#e2b89a'; c.fillText('Sound', guide / 4, 14); c.fillStyle = '#f6ede2'; c.fillText('Tune', guide / 2 + 12, 14); c.fillStyle = '#ffd23c'; c.textAlign = 'right'; c.fillText('Drums', guide - 3, 14); }
+function head2() { const { guide } = geo, c = cx; if (guide < 145) return; c.fillStyle = 'rgba(20,24,34,.94)'; c.fillRect(0, 0, guide, 26); c.font = '500 13px "Segoe UI",sans-serif'; c.textAlign = 'center'; c.fillStyle = '#74ecdb'; c.fillText('Sound', guide / 4, 14); c.fillStyle = '#e4eafa'; c.fillText('Tune', guide / 2 + 12, 14); c.fillStyle = '#ffd23c'; c.textAlign = 'right'; c.fillText('Drums', guide - 3, 14); }
 let ovImg = null;
 function drawOverview() {
-  const w = ov.clientWidth, h = ov.clientHeight; if (!w || !S) return; const d = Math.min(2, devicePixelRatio || 1); ovImg = document.createElement('canvas'); ovImg.width = w * d; ovImg.height = h * d; const c = ovImg.getContext('2d'); c.scale(d, d); c.fillStyle = '#1d0b0a'; c.fillRect(0, 0, w, h); const L = len(), X = s => s / L * w;
-  if (waves) { c.fillStyle = '#7d4636'; for (let i = 0; i < w; i++) { const a = Math.floor((i / w * L - S.pad) * waves.r), b = Math.floor(((i + 1) / w * L - S.pad) * waves.r) + 1; let v = 0; for (let k = Math.max(0, a); k < b && k < waves.p.length; k++) v = Math.max(v, waves.p[k]); c.fillRect(i, h * .66 - v * h * .3, 1, v * h * .6); } }
+  const w = ov.clientWidth, h = ov.clientHeight; if (!w || !S) return; const d = Math.min(2, devicePixelRatio || 1); ovImg = document.createElement('canvas'); ovImg.width = w * d; ovImg.height = h * d; const c = ovImg.getContext('2d'); c.scale(d, d); c.fillStyle = '#202631'; c.fillRect(0, 0, w, h); const L = len(), X = s => s / L * w;
+  if (waves) { c.fillStyle = '#426e78'; for (let i = 0; i < w; i++) { const a = Math.floor((i / w * L - S.pad) * waves.r), b = Math.floor(((i + 1) / w * L - S.pad) * waves.r) + 1; let v = 0; for (let k = Math.max(0, a); k < b && k < waves.p.length; k++) v = Math.max(v, waves.p[k]); c.fillRect(i, h * .66 - v * h * .3, 1, v * h * .6); } }
   for (const s of cur().sp) { c.fillStyle = 'rgba(120,215,255,.35)'; c.fillRect(X(M.sec(s.t)), 18, Math.max(2, X(M.sec(s.t + s.l)) - X(M.sec(s.t))), h); }
   for (const n of cur().n) { const f = n.f === 7 ? 2 : n.f; c.fillStyle = n.f === 7 ? OPEN : COL[f]; const a = X(M.sec(n.t)); c.fillRect(a, 21 + f * (h - 25) / 5, Math.max(1.5, X(M.sec(n.t + n.l)) - a), 4); }
-  c.fillStyle = '#f6ede2'; for (const k of marks()) c.fillRect(X(M.sec(k.t)), h - 5, 2, 5);
-  c.font = '600 13px Saira,sans-serif'; c.textBaseline = 'middle'; let end = -9; for (const e of [...S.events].sort((a, b) => a.t - b.t)) if (e.x.startsWith('section ')) { const a = X(M.sec(e.t)); c.fillStyle = '#ffd23c'; c.fillRect(a, 0, 1.5, h); const n = e.x.slice(8), tw = c.measureText(n).width; if (a > end && a + tw + 6 < w) { c.fillText(n, a + 5, 9); end = a + tw + 12; } }
+  c.fillStyle = '#e4eafa'; for (const k of marks()) c.fillRect(X(M.sec(k.t)), h - 5, 2, 5);
+  c.font = '600 13px "Segoe UI",sans-serif'; c.textBaseline = 'middle'; let end = -9; for (const e of [...S.events].sort((a, b) => a.t - b.t)) if (e.x.startsWith('section ')) { const a = X(M.sec(e.t)); c.fillStyle = '#ffd23c'; c.fillRect(a, 0, 1.5, h); const n = e.x.slice(8), tw = c.measureText(n).width; if (a > end && a + tw + 6 < w) { c.fillText(n, a + 5, 9); end = a + tw + 12; } }
 }
 const drawPlayhead = () => { if (ovImg) { ox.clearRect(0, 0, ov.clientWidth, ov.clientHeight); ox.drawImage(ovImg, 0, 0, ov.clientWidth, ov.clientHeight); ox.fillStyle = '#fff'; ox.fillRect(now / len() * ov.clientWidth - 1, 0, 2.5, ov.clientHeight); } };
 { const d0 = draw; draw = () => { d0(); drawPlayhead(); }; }
@@ -190,7 +220,7 @@ cv.addEventListener('pointermove', e => {
 });
 const up = e => { if (e && e.pointerId != null) endTap('p' + e.pointerId); if (!drag) return; const d = drag; drag = null; if (e && e.type === 'pointerup' && !d.any && (d.kind === 'move' || d.kind === 'tail' || d.again && d.n.l === d.l)) lastTap = { n: d.n, x: d.x, y: d.y, at: e.timeStamp }; if (d.kind === 'new' || d.any) { if (tool === 'bar') sel.clear(); /* so a pattern goes on every bar, not just this one */ remember(d.before); refresh(); } else { if (d.off) sel.delete(d.n); ui(); draw(); } };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => { ghost = null; if (!drag && !src) draw(); }); cv.addEventListener('contextmenu', e => e.preventDefault());
-cv.addEventListener('wheel', e => { if (!S) return; e.preventDefault(); if (e.ctrlKey || e.metaKey) { $('zoom').value = zoom = Math.max(90, Math.min(700, zoom * Math.exp(-e.deltaY * .002))); draw(); } else seek(now - e.deltaY * (e.deltaMode ? 16 : 1) / zoom); }, { passive: false });
+cv.addEventListener('wheel', e => { if (!S) return; e.preventDefault(); if (e.ctrlKey || e.metaKey) { $('zoom').value = zoom = Math.max(90, Math.min(700, zoom * Math.exp(-e.deltaY * .002))); paintRanges(); draw(); } else seek(now - e.deltaY * (e.deltaMode ? 16 : 1) / zoom); }, { passive: false });
 { let on = false; const go = e => { const r = ov.getBoundingClientRect(); seek((e.clientX - r.left) / r.width * len()); }; ov.addEventListener('pointerdown', e => { on = true; ov.setPointerCapture(e.pointerId); go(e); }); ov.addEventListener('pointermove', e => on && go(e)); ov.addEventListener('pointerup', () => on = false); ov.addEventListener('pointercancel', () => on = false); }
 
 // ---------- keys ----------
@@ -202,7 +232,11 @@ function shiftSel(dt, df) { const a = [...sel], fs = a.map(n => n.f).filter(f =>
 const drop = () => { if (sel.size) change(() => wipe([...sel])); };
 const copy = () => { if (!sel.size) return; const a = [...sel], t = Math.min(...a.map(n => n.t)); clip = a.map(n => ({ ...n, t: n.t - t })); say(`Copied ${a.length} note${a.length > 1 ? 's' : ''}`, 1500); };
 addEventListener('keydown', e => {
-  if (!S || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !/range|checkbox/.test(e.target.type)) return; const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey; let used = true;
+  if ($('guide').open || !$('cal').hidden || e.target.matches('input, select, textarea')) return;
+  if (e.key === ' ' && e.target.matches('button, summary')) return;
+  if (e.key === '?' && !tapMode) return $('help').click();
+  if (e.key === 'Escape' && $('app').classList.contains('focused')) return $('focusMode').click();
+  if (!S) return; const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey; let used = true;
   if (c) { if (k === 'z') e.shiftKey ? travel(redo, undo) : travel(undo, redo); else if (k === 'y') travel(redo, undo); else if (k === 'c') copy(); else if (k === 'x') { copy(); drop(); } else if (k === 'v' && clip) { const t = snapTo(M.tick(now)); change(() => { const a = clip.map(n => ({ ...n, t: n.t + t })); cur().n.push(...a.filter(n => n.f !== 9)); marks().push(...a.filter(n => n.f === 9)); sel = new Set(a); }); } else if (k === 'a') { sel = new Set(cur().n); ui(); draw(); } else used = false; }
   else if (k === ' ') { if (e.repeat) ; else src ? stop() : play(); }
   else if (/^[0-5]$/.test(k)) { if (e.repeat) { } else { const f = k === '0' ? 7 : k - 1; if (src) startLive(k, f); else { const t = snapTo(M.tick(now)), o = cur().n.find(n => n.t === t && n.f === f); change(() => { if (o) return wipe([o]); const k = marks().filter(k => k.t === t); wipe(k); const n = { t, f, l: k.length ? k[0].l : 0 }; cur().n.push(n); sel = new Set([n]); }); } } }
@@ -359,7 +393,7 @@ $('forget').onclick = () => { const q = styleSource(); if (q && q.saved) { delet
 $('diffs').innerHTML = [...DIFFS].reverse().map(d => `<button role="tab" data-d="${d}">${d}</button>`).join('');
 $('diffs').onclick = e => { const d = e.target.dataset.d; if (d) { diff = d; $('lvl').value = d; sel.clear(); refresh(); if (src) { nextG = groups.findIndex(g => g.s > now + .02); if (nextG < 0) nextG = groups.length; } } };
 $('bars').onclick = () => { tool = tool === 'bar' ? 'draw' : 'bar'; ghost = null; sel.clear(); if (tool === 'bar') say('Tap the board to add a white bar. Drag one to move it, double-tap to delete it.', 5000); ui(); draw(); };
-$('tools').onclick = e => { const t = e.target.dataset.tool; if (t) { tool = t; ui(); draw(); } }; $('follow').onclick = e => { const f = e.target.dataset.f; if (f) { settings.follow = f; ui(); } };
+$('tools').onclick = e => { const t = e.target.closest('button')?.dataset.tool; if (t) { tool = t; ui(); draw(); } }; $('follow').onclick = e => { const f = e.target.dataset.f; if (f) { settings.follow = f; ui(); } };
 $('play').onclick = () => src ? stop() : play(); $('undo').onclick = () => travel(undo, redo); $('redo').onclick = () => travel(redo, undo); $('del').onclick = drop;
 const flag = k => { const ts = new Set([...sel].map(n => n.t)), g = cur().n.filter(n => ts.has(n.t)), on = !g.every(n => n[k]); change(() => g.forEach(n => { if (k === 'h') n.h ? delete n.h : n.h = 1; else on ? n.p = 1 : delete n.p; })); };
 $('force').onclick = () => flag('h'); $('tap').onclick = () => flag('p');
@@ -452,7 +486,7 @@ $('save').onclick = async () => {
 let db = null; const idb = new Promise(r => { try { const q = indexedDB.open('fret', 1); q.onupgradeneeded = () => q.result.createObjectStore('k'); q.onsuccess = () => r(db = q.result); q.onerror = q.onblocked = () => r(null); } catch { r(null); } });
 // Library: 'lib' lists the songs; each one has its charts under p:<id> and its files under s:<id>.
 let lib = [], sid = null, fullT = 0;
-const full = () => { if (Date.now() - fullT > 20000) { fullT = Date.now(); say('This browser is out of room, so the last change may not be saved here. Save for Clone Hero to keep a copy, or remove a song you’re done with.', 10000); } };
+const full = () => { if (Date.now() - fullT > 20000) { fullT = Date.now(); say('This browser is out of room, so the last change may not be saved here. Export for Clone Hero to keep a copy, or remove a song you’re done with.', 10000); } };
 const put = (k, v) => { try { if (!db) return; const t = db.transaction('k', 'readwrite'); t.onabort = full; t.objectStore('k').put(v, k); } catch { full(); } }, get = k => new Promise(r => { try { const q = db.transaction('k').objectStore('k').get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(null); } catch { r(null); } });
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 let kT; const keepNow = () => { clearTimeout(kT); kT = 0; if (!S || isDemo || !sid) return; put('p:' + sid, { S: JSON.parse(JSON.stringify(S)), diff, now, ini, audioAsIs }); const e = lib.find(x => x.id === sid), t = S.title.trim() || 'Untitled', a = S.artist.trim(); if (e && (e.title !== t || e.artist !== a)) { e.title = t; e.artist = a; put('lib', lib); songsUi(); } };
@@ -483,11 +517,83 @@ $('songDel').onclick = async () => {
 };
 addEventListener('pagehide', () => { if (kT) keepNow(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && kT) keepNow(); });
 
-// phones: the board fills exactly what the top and bottom bars leave free, so the line you play on is never covered
-const fit = () => { $('stage').style.height = innerWidth < 680 && !tapMode ? Math.max(290, innerHeight - document.querySelector('header').offsetHeight - document.querySelector('footer').offsetHeight) + 'px' : ''; };
-addEventListener('resize', fit); { const ro = new ResizeObserver(fit); ro.observe(document.querySelector('header')); ro.observe(document.querySelector('footer')); } fit();
 new ResizeObserver(size).observe($('stage')); document.fonts && document.fonts.ready.then(() => { if (S) { drawOverview(); draw(); } });
 (async () => {
   size(); await idb; if (db) { const y = await get('styles'); if (y) styles = y; await loadLib(); if (job) return; const last = await get('last'), id = lib.some(e => e.id === last) ? last : lib.length ? lib[lib.length - 1].id : null; if (id) try { await openSaved(id, true); return; } catch { job = 0; } }
   if (job) return; busy('Getting ready', 0); const b = await demoSong(); if (!job) await newSong(null, 'Practice loop', b, true);
 })().catch(e => { busy(null); say(e.message || 'Something went wrong while starting.'); });
+
+
+// Workspace navigation is independent of chart and playback state.
+for (const button of document.querySelectorAll('[data-pane]')) {
+  button.onclick = () => {
+    for (const item of document.querySelectorAll('[data-pane]')) {
+      item.setAttribute('aria-pressed', item === button);
+      $(item.dataset.pane).hidden = item !== button;
+    }
+    $('inspector').scrollTop = 0;
+  };
+}
+for (const button of document.querySelectorAll('[data-show]')) {
+  button.onclick = () => {
+    $('app').dataset.view = button.dataset.show;
+    for (const item of document.querySelectorAll('[data-show]')) {
+      item.setAttribute('aria-pressed', item === button);
+    }
+  };
+}
+
+function paintRanges() {
+  $('densityValue').value = $('density').value + '%';
+  $('holdValue').value = ['Long only', 'Balanced', 'Frequent'][$('holds').value];
+  for (const slider of document.querySelectorAll('input[type=range]')) {
+    const percent = 100 * (slider.valueAsNumber - Number(slider.min)) / (Number(slider.max) - Number(slider.min));
+    slider.style.setProperty('--level', percent + '%');
+  }
+}
+document.addEventListener('input', e => {
+  if (e.target.type === 'range') paintRanges();
+});
+paintRanges();
+
+$('help').onclick = () => {
+  stop();
+  $('guide').showModal();
+};
+$('closeHelp').onclick = () => $('guide').close();
+$('importSong').onclick = () => $('open').click();
+$('rewind').onclick = () => { if (S) seek(0); };
+
+function showPanels(focus, settings) {
+  $('app').classList.toggle('focused', focus);
+  $('app').classList.toggle('expanded', settings);
+  $('focusMode').setAttribute('aria-pressed', focus);
+  $('focusMode').textContent = focus ? 'Exit focus' : 'Focus';
+  $('options').setAttribute('aria-expanded', settings);
+}
+$('focusMode').onclick = () => showPanels(!$('app').classList.contains('focused'), false);
+$('options').onclick = () => showPanels(false, !$('app').classList.contains('expanded'));
+
+const toolHelp = {
+  draw: 'Press a lane to add a note. Drag up to hold it.',
+  select: 'Drag a box to select notes. Drag a note to move it.',
+  erase: 'Sweep over notes to erase them. Undo restores the last edit.',
+  undo: 'Reverse your last chart edit.',
+  redo: 'Restore the edit you just undid.',
+  focusMode: 'Hide the side panels for more editing space.',
+  options: 'Adjust automatic charting, timing, tap patterns and sharing.'
+};
+const toolHint = document.createElement('p');
+$('tips').append(toolHint);
+function previewHelp(button) {
+  const text = button && toolHelp[button.dataset.tool || button.id];
+  toolHint.textContent = text || '';
+  $('selT').hidden = !!text;
+}
+for (const button of $('toolbar').querySelectorAll('button')) {
+  button.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') previewHelp(button); });
+  button.addEventListener('pointerleave', () => previewHelp());
+  button.addEventListener('focus', () => previewHelp(button));
+  button.addEventListener('blur', () => previewHelp());
+  button.addEventListener('click', () => previewHelp());
+}

@@ -2,7 +2,7 @@
 
 Make and edit Clone Hero charts in the browser, on a computer, phone or iPad.
 
-Add a song and Fret writes Easy to Expert guitar notes from the drums and melody. Then drag, hold, add or delete notes, tap your own rhythm with the big button, or let it learn your charting style. "Save for Clone Hero" gives you a zip to unzip into your Clone Hero `Songs` folder.
+Add a song and Fret writes Easy to Expert guitar notes from the drums and melody. Then drag, hold, add or delete notes, tap your own rhythm with the big button, or let it learn your charting style. "Export for Clone Hero" gives you a zip to unzip into your Clone Hero `Songs` folder.
 
 ## Good to know
 
@@ -18,7 +18,8 @@ It is plain HTML and JavaScript with nothing to build. Serve the folder with any
 
 ## Files
 
-- `index.html`: the page and its styles
+- `index.html`: editor layout
+- `studio.css`: desktop and mobile styles
 - `app.js`: the editor, playback, saving and the song library
 - `dsp.js`: listens to a song for tempo, drums and melody
 - `chart.js`: writes the notes, and reads and writes `.chart` files
