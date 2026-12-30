@@ -104,10 +104,19 @@ function inputTime(event) {
   return Math.max(s0, heard() - (age > 0 && age < 500 ? age * rate / 1000 : 0));
 }
 let playbackFrame = 0;
-const heard = () => s0 + Math.max(0, ac.currentTime - t0 - (ac.outputLatency || 0) - lag) * rate;
+// Phones report the audio position in coarse steps (up to about 0.1 s), which makes the board stutter.
+// Run on the smooth system clock instead, and keep pulling it gently back to the average audio position.
+let glideOff = 0, glideN = 0, glideAt = 0, glideLast = 0;
+function audioNow() {
+  const p = performance.now() / 1000, raw = ac.currentTime - (ac.outputLatency || 0), off = raw - p;
+  if (!glideN || Math.abs(off - glideOff) > .25) { glideOff = off; glideN = 1; glideLast = -1e9; }
+  else if (p > glideAt) { const dt = Math.min(.1, p - glideAt); glideN += dt; glideOff += (off - glideOff) * dt / Math.min(1.5, glideN - 1 + .15); }
+  glideAt = p; return glideLast = Math.max(glideLast, p + glideOff);
+}
+const heard = () => s0 + Math.max(0, audioNow() - t0 - lag) * rate;
 async function play() {
   if (!buf || src || wants) return; if (!await ready()) { hush(false); return; } if (src || !buf) return; if (now >= len() - 0.05) now = 0; rate = +$('speed').value; src = ac.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate; src.connect(gS);
-  t0 = ac.currentTime + 0.06; s0 = now; const o = now - S.pad; if (o < 0) src.start(t0 - o / rate); else src.start(t0, o);
+  glideN = 0; t0 = ac.currentTime + 0.06; s0 = now; const o = now - S.pad; if (o < 0) src.start(t0 - o / rate); else src.start(t0, o);
   for (const g of groups) g.fresh = false;
   nextG = groups.findIndex(g => g.s >= now - 0.002); if (nextG < 0) nextG = groups.length; markTo = now - 0.002; pass = []; $('play').textContent = 'Pause'; tapUi(); loop();
 }
