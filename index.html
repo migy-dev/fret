@@ -4,7 +4,7 @@
 <link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Fret"><meta name="theme-color" content="#14171f">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="studio.css?v=20">
+<link rel="stylesheet" href="studio.css?v=21">
 </head><body>
 
 <div id="app" data-view="stage">
@@ -60,7 +60,7 @@
 <div class="row" style="margin-top:9px"><button id="next">Next tap</button><button id="untap">Remove taps</button></div></section>
 <section><h2>Build every difficulty</h2><div class="row"><label for="lvl" style="margin:0">My rhythm is</label><select id="lvl" style="flex:1"><option>Easy</option><option>Medium</option><option>Hard</option><option selected>Expert</option></select></div>
 <label class="ck"><input type="checkbox" id="extend" checked>Carry it through the rest of the song</label><label for="buildStyle" style="margin:10px 0 5px">Play it like</label><select id="buildStyle" style="width:100%"></select><button id="build" class="full main">Build from my taps</button><p id="buildT"></p></section></div>
-<div id="settings" hidden><section><h2>Whammy</h2><div class="seg" id="whamMode"><button data-w="">Off</button><button data-w="guitar">Guitar</button><button data-w="lead">Melody</button><button data-w="all">All</button></div><div id="gtrRow" hidden><label for="gtr">Guitar volume</label><input type="range" id="gtr" min="0" max="100"></div><p id="whamT"></p><p id="whamN"></p></section><section><h2>Use my style</h2><label for="styleName" style="margin:0 0 5px">Save the open chart to learn from</label><div class="row" style="margin:0"><input type="text" id="styleName" maxlength="60" style="flex:1;min-width:0"><button id="styleSave">Save</button></div><p id="styleSaveT"></p>
+<div id="settings" hidden><section><h2>Whammy</h2><div class="seg" id="whamMode"><button data-w="">Off</button><button data-w="guitar">Added guitar</button><button data-w="real">Real guitar</button><button data-w="lead">Melody</button><button data-w="all">All</button></div><p id="digT" role="status"></p><progress id="digP" max="1" value="0" hidden></progress><button id="digB" class="full main" hidden>Pull out the guitar</button><div id="gtrRow" hidden><label for="gtr">Guitar volume</label><input type="range" id="gtr" min="0" max="100"></div><p id="whamT"></p><p id="whamN"></p></section><section><h2>Use my style</h2><label for="styleName" style="margin:0 0 5px">Save the open chart to learn from</label><div class="row" style="margin:0"><input type="text" id="styleName" maxlength="60" style="flex:1;min-width:0"><button id="styleSave">Save</button></div><p id="styleSaveT"></p>
 <label for="styleSrc" style="margin:14px 0 5px">Learn from</label><select id="styleSrc" style="width:100%"></select>
 <button id="restyle" class="full main">Restyle the open chart</button><button id="styleNew" class="full">Chart the whole song my way</button><button id="forget" class="full" hidden>Forget this saved chart</button><p id="styleT"></p></section>
 <section><h2>Headphones</h2><button id="calOpen" class="full" style="margin-top:0">Check headphone delay</button><p id="calNow"></p></section>
@@ -98,7 +98,7 @@
 <li><strong>Find a section</strong><p>Press Play and click the bottom timeline to jump. Slow down with Speed for tricky passages.</p></li>
 <li><strong>Get new ideas for a part</strong><p>Drag across the bottom timeline, tap a part’s name, or right-click it, then press Suggest notes. Use the arrows to flip through ideas, Loop to hear them, and Keep the one you like.</p></li>
 <li><strong>Make a solo</strong><p>Pick an area on the timeline and press Solo. Flip through the styles, Loop to hear them, then Keep. Clone Hero shows a live percentage and gives bonus points. Fret can also find a spot for you under Chart settings.</p></li>
-<li><strong>Whammy the song</strong><p>Under Chart settings &gt; Extras, turn on Whammy. While the song plays, pull the Whammy bar on the board (or hold W) during a held note to bend the sound. Guitar adds a guitar to the song and bends only that. Your export then bends with your guitar’s whammy bar in Clone Hero.</p></li>
+<li><strong>Whammy the song</strong><p>Under Chart settings &gt; Extras, turn on Whammy. While the song plays, pull the Whammy bar on the board (or hold W) during a held note to bend the sound. Added guitar puts a new guitar on top and bends only that. Real guitar pulls the guitar out of the song and bends it. Your export then bends with your guitar’s whammy bar in Clone Hero.</p></li>
 <li><strong>Make your own highway</strong><p>Under Chart settings, open Highway and choose a picture or a short video. Fret tells you if it will work, shows it in 3D, and adds it to your song.</p></li>
 <li><strong>Too easy or too hard?</strong><p>Open a difficulty and press Harder or Easier. Only that one changes. Press again for more, or Reset all difficulties to go back.</p></li>
 <li><strong>Copy a chorus</strong><p>Pick the part you like, press Copy to…, and choose where it comes back. Fret lines the two up by ear and adjusts notes where the drums or singing differ.</p></li>
@@ -108,5 +108,5 @@
 </ol>
 <details><summary>Keyboard shortcuts</summary><dl id="keys"><dt>Space</dt><dd>Play or pause</dd><dt>1 to 5</dt><dd>Add a fret at the line. Works while playing; hold for a held note</dd><dt>0</dt><dd>Open note</dd><dt>T</dt><dd>Tap a blank mark while playing</dd><dt>W</dt><dd>Whammy a held note while playing, when Whammy is on</dd><dt>N</dt><dd>Jump to the next tap</dd><dt>↑ ↓</dt><dd>Step through time</dd><dt>← →</dt><dd>Move the selected note across frets</dd><dt>Shift + click</dt><dd>Select more than one note or tap</dd><dt>Shift + drag</dt><dd>Move the selected ones together, or draw a box on empty space</dd><dt>Shift + arrows</dt><dd>Move everything selected</dd><dt>Double-click</dt><dd>Delete a note or white bar. Right-click works too</dd><dt>Ctrl + C, X, V</dt><dd>Copy, cut, paste at the line</dd><dt>Ctrl + Z, Y</dt><dd>Undo, redo</dd><dt>Ctrl + scroll</dt><dd>Zoom</dd></dl></details>
 </dialog>
-<script src="chart.js?v=20"></script><script src="style.js?v=20"></script><script src="files.js?v=20"></script><script src="app.js?v=20"></script><script src="highway.js?v=20"></script><script src="whammy.js?v=20"></script>
+<script src="chart.js?v=21"></script><script src="style.js?v=21"></script><script src="files.js?v=21"></script><script src="app.js?v=21"></script><script src="highway.js?v=21"></script><script src="whammy.js?v=21"></script>
 </body></html>

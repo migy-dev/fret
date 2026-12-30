@@ -378,3 +378,6 @@ footer {position:relative}
 #wham.on {background:#203e3d;border-color:var(--accent);cursor:grabbing}
 #wham.on i {background:var(--accent)}
 @media(max-width:599px){#wham {bottom:calc(min(135px,38%) + 80px);height:78px}#wham span {font-size:11px}}
+#whamMode {flex-wrap:wrap}
+#whamMode button {flex:1 1 auto;padding:0 7px;white-space:nowrap}
+#digP {width:100%;height:8px;margin-top:9px;accent-color:var(--accent)}

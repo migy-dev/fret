@@ -740,7 +740,7 @@ async function folder(progress) {
 $('save').onclick = async () => {
   if (!S || !buf) return; if (!Object.values(S.d).some(d => d.n.length)) return say('Add some notes first'); stop(); busy('Packing the song folder', 0);
   try { const f = await folder(p => busy('Packing the song folder', p)); busy(null); if (dl) await dl.save({ filename: f.dir + '.zip', data: f.zip }); else if (!window.claude) { const a = document.createElement('a'); a.href = URL.createObjectURL(f.zip); a.download = f.dir + '.zip'; a.click(); } else throw { code: 'unavailable' };
-    { const w = DIFFS.reduce((s, d) => s + marksOf(S.d[d]).length, 0); say('Saved. Unzip it into your Clone Hero Songs folder, then scan songs in the game.' + (S.charts.length > 1 ? ` This was “${S.charts[S.v].name}”.` : '') + (w ? ` ${w} tap${w > 1 ? 's' : ''} without a fret yet ${w > 1 ? 'were' : 'was'} left out.` : ''), 8000); }
+    { const w = DIFFS.reduce((s, d) => s + marksOf(S.d[d]).length, 0); say('Saved. Unzip it into your Clone Hero Songs folder, then scan songs in the game.' + (S.charts.length > 1 ? ` This was “${S.charts[S.v].name}”.` : '') + (w ? ` ${w} tap${w > 1 ? 's' : ''} without a fret yet ${w > 1 ? 'were' : 'was'} left out.` : '') + (window.whamPlan && whamPlan().wait ? ' The whammy guitar is not in it yet: press Pull out the guitar under Extras first.' : ''), 8000); }
   } catch (e) { busy(null); if (e && e.code === 'declined') return; say(e && e.code ? 'This device can’t save the zip here. Use “Send to another device” in the side panel instead.' : 'Saving failed: ' + (e.message || e), 8000); }
 };
 
@@ -774,7 +774,7 @@ let sure = 0; $('songs').onchange = () => { const id = $('songs').value; if (id 
 $('zip').onclick = () => choose('.zip,.chart,.ini,audio/*,.ogg,.opus');
 $('songDel').onclick = async () => {
   if (!sid) return; if (Date.now() - sure > 5000) { sure = Date.now(); $('songDel').textContent = 'Really remove?'; say(`Press again to remove “${S.title || 'Untitled'}” and all its charts from this browser. This can’t be undone.`, 5000); setTimeout(() => { if (sure && Date.now() - sure >= 5000) songsUi(); }, 5100); return; }
-  const id = sid, t = S.title || 'Untitled'; stop(); clearTimeout(kT); kT = 0; sid = null; lib = lib.filter(e => e.id !== id); put('lib', lib); try { const o = db.transaction('k', 'readwrite').objectStore('k'); o.delete('p:' + id); o.delete('s:' + id); } catch { }
+  const id = sid, t = S.title || 'Untitled'; stop(); clearTimeout(kT); kT = 0; sid = null; lib = lib.filter(e => e.id !== id); put('lib', lib); try { const o = db.transaction('k', 'readwrite').objectStore('k'); o.delete('p:' + id); o.delete('s:' + id); o.delete('g:' + id); } catch { }
   if (lib.length) await openSaved(lib[lib.length - 1].id, true).catch(() => { }); else { isDemo = true; const b = await demoSong(); await newSong(null, 'Practice loop', b, true); } say(`Removed “${t}”.`);
 };
 addEventListener('pagehide', () => { if (kT) keepNow(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && kT) keepNow(); });

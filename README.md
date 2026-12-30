@@ -31,4 +31,5 @@ It is plain HTML and JavaScript with nothing to build. Serve the folder with any
 - `style.js`: learns patterns from your own charts
 - `files.js`: zips, audio encoding and the practice loop
 - `highway.js`: checks a picture or video and turns it into a Clone Hero highway
-- `whammy.js`: bends held notes with a whammy bar, and splits the export into two tracks so Clone Hero can too
+- `whammy.js`: whammy on held notes, in the editor and in exports: an added guitar, the song's own guitar, or the melody
+- `separate.js`: pulls the guitar out of a song, in the browser. `guitar-model.onnx` is the "other" model from [KUIELab-MDX-Net](https://github.com/kuielab/mdx-net) (MIT License), run with ONNX Runtime Web (MIT License)
