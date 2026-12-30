@@ -25,9 +25,9 @@ function refresh() {
 }
 function ui() {
   $('count').textContent = cur().n.length ? `${groups.length} notes and chords, ${cur().n.filter(n => n.l).length} held, ${cur().sp.length} star power` : 'No notes yet';
-  document.querySelectorAll('#diffs button').forEach(b => b.setAttribute('aria-selected', b.dataset.d === diff)); document.querySelectorAll('#tools button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool)); document.querySelectorAll('#follow button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === settings.follow));
+  document.querySelectorAll('#diffs button').forEach(b => b.setAttribute('aria-selected', b.dataset.d === diff)); document.querySelectorAll('#tools button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool)); $('bars').setAttribute('aria-pressed', tool === 'bar'); $('bars').textContent = tool === 'bar' ? 'Done with bars' : 'Add white bars'; document.querySelectorAll('#follow button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === settings.follow));
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; for (const i of ['del', 'force', 'tap', 'star']) $(i).disabled = !sel.size; $('derive').disabled = !S.d.Expert.n.length; $('auto').disabled = !an;
-  tapUi(); $('selT').textContent = sel.size ? sel.size === 1 ? '1 selected. Drag to move it, or pull the end of a held note.' : `${sel.size} selected. Hold Shift and drag to move them together. A plain click picks just one.` : { draw: 'Click a lane to add a note. Drag up to hold it.', select: 'Drag a box around notes, or click one.', erase: 'Click or sweep over notes to remove them.' }[tool];
+  tapUi(); $('selT').textContent = sel.size ? sel.size === 1 ? '1 selected. Drag to move it, or pull the end of a held note.' : `${sel.size} selected. Hold Shift and drag to move them together. A plain click picks just one.` : { draw: 'Click a lane to add a note. Drag up to hold it.', select: 'Drag a box around notes, or click one.', erase: 'Click or sweep over notes to remove them.', bar: 'Tap the board to add a white bar. Drag up to hold it, drag a bar to move it, double-tap to delete it.' }[tool];
   $('tempoT').textContent = S.tempo.length > 1 ? `Live tempo: ${S.tempo.length} small changes follow the band. Typing a BPM replaces them.` : 'One steady tempo for the whole song.';
   if (document.activeElement !== $('bpm')) $('bpm').value = M.bpm(M.tick(now)); for (const i of ['title', 'artist']) if (document.activeElement !== $(i)) $(i).value = S[i];
 }
@@ -81,7 +81,7 @@ function loop() {
 let W = 0, H = 0, geo = {};
 const yOf = s => geo.line - (s - now) * zoom, secAt = y => now + (geo.line - y) / zoom;
 function size() { const d = Math.min(2, devicePixelRatio || 1); for (const [c, x] of [[cv, cx], [ov, ox]]) { const r = c.getBoundingClientRect(); c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); x.setTransform(d, 0, 0, d, 0, 0); } W = cv.clientWidth; H = cv.clientHeight;
-  const tm = tapMode, tall = tm && W < 600, pad = tall ? 0 : tm ? W * .5 : Math.max(74, Math.min(180, W * 0.19)), guide = tm ? 0 : Math.min(170, W * (W < 520 ? 0.2 : 0.25)), hw = Math.min(430, W - guide - pad - 44), x = Math.round(guide + Math.max(6, (W - guide - pad - 34 - hw) / 2)); $('pad').style.width = tm ? '' : pad - 16 + 'px'; geo = { guide, x, w: hw, lane: hw / 5, right: W - pad, line: tall ? H * .4 : H - Math.max(70, H * 0.16) }; if (S) { drawOverview(); draw(); } }
+  const tm = tapMode, tall = tm && W < 600, pad = tall ? 0 : tm ? W * .5 : Math.max(74, Math.min(180, W * 0.19)), guide = tm ? 0 : Math.min(170, W * (W < 520 ? 0.2 : 0.25)), hw = Math.min(430, W - guide - pad - 44), x = Math.round(guide + Math.max(6, (W - guide - pad - 34 - hw) / 2)); $('pad').style.width = tm ? '' : pad - 16 + 'px'; $('bars').style.width = pad - 16 + 'px'; geo = { guide, x, w: hw, lane: hw / 5, right: W - pad, line: tall ? H * .4 : H - Math.max(70, H * 0.16) }; if (S) { drawOverview(); draw(); } }
 function round(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
 let draw = function () {
   if (!S || !M || !W) return; const { x, w, lane, line, guide } = geo, c = cx, lo = secAt(H + 30), hi = secAt(-30), tLo = Math.max(0, M.tick(lo)), tHi = M.tick(hi);
@@ -108,6 +108,7 @@ let draw = function () {
   for (const g of vis) for (const n of g.n) if (n.l) { const a = yOf(g.s), b = yOf(M.sec(n.t + n.l)), on = sel.has(n); c.fillStyle = n.f === 7 ? OPEN : COL[n.f]; const px = n.f === 7 ? x + w / 2 : x + (n.f + .5) * lane, tw = n.f === 7 ? w * .5 : 13; c.globalAlpha = n.f === 7 ? .45 : .92; round(c, px - tw / 2, b, tw, a - b, 5); c.fill(); c.globalAlpha = 1; c.fillStyle = on ? '#fff' : 'rgba(255,255,255,.75)'; round(c, px - 11, b - 2.5, 22, 5, 2.5); c.fill(); }
   for (const k of marks()) { if (k.t > tHi || k.t + k.l < tLo) continue; const y = yOf(M.sec(k.t)), on = sel.has(k); if (k.l) { const b = yOf(M.sec(k.t + k.l)); c.fillStyle = on ? 'rgba(255,210,60,.38)' : 'rgba(246,237,226,.28)'; round(c, x + w * .3, b, w * .4, y - b, 6); c.fill(); } c.fillStyle = 'rgba(20,8,6,.6)'; round(c, x + 3, y - 7, w - 6, 16, 8); c.fill(); c.fillStyle = on ? '#ffd23c' : '#f6ede2'; round(c, x + 5, y - 5, w - 10, 10, 5); c.fill(); }
   for (const g of vis) for (const n of g.n) head(c, n.f, yOf(g.s), g.kind, sel.has(n), 1);
+  if (ghost && !src && tool === 'bar' && !drag) { c.fillStyle = 'rgba(246,237,226,.4)'; round(c, x + 5, yOf(M.sec(ghost.t)) - 5, w - 10, 10, 5); c.fill(); }
   if (ghost && !src && tool === 'draw' && !drag) head(c, ghost.f, yOf(M.sec(ghost.t)), 0, false, .4);
   if (drag && drag.kind === 'box') { c.strokeStyle = '#ffd23c'; c.lineWidth = 1.5; c.fillStyle = 'rgba(255,210,60,.12)'; const y1 = yOf(drag.s1), y2 = yOf(drag.s2), a = Math.min(drag.x1, drag.x2), b = Math.min(y1, y2); c.fillRect(a, b, Math.abs(drag.x2 - drag.x1), Math.abs(y2 - y1)); c.strokeRect(a, b, Math.abs(drag.x2 - drag.x1), Math.abs(y2 - y1)); }
   const f = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; $('time').textContent = f(Math.floor(now * 10) / 10) + ' / ' + f(len()).split('.')[0]; head2();
@@ -144,12 +145,14 @@ const drawPlayhead = () => { if (ovImg) { ox.clearRect(0, 0, ov.clientWidth, ov.
 let ghost = null, drag = null, lastTap = null; // lastTap: the note just tapped, so a second quick tap on it deletes it
 const pos = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 const laneAt = x => Math.floor((x - geo.x) / geo.lane);
-function hit(p, finger) { // whatever is closest to the pointer: a note, a tap's white line, the end of a hold, or a hold's body
+function hit(p, finger) { const bars = tool === 'bar', mid = n => (yOf(M.sec(n.t + n.l)) < p.y && p.y < yOf(M.sec(n.t))); // whatever is closest to the pointer: a note, a tap's white line, the end of a hold, or a hold's body
   const f = laneAt(p.x); if (f < 0 || f > 4) return null; let best = null, bd = 1e9; const near = (n, part, y, reach) => { const d = Math.abs(y - p.y); if (d < reach && d < bd) { bd = d; best = { n, part }; } };
-  for (const g of groups) for (const n of g.n) if (n.f === f || n.f === 7) near(n, 'head', yOf(g.s), finger ? Math.max(15, Math.min(24, (yOf(0) - yOf(M.sec(snapStep()) - M.sec(0))) * .5)) : 15);
-  for (const k of marks()) near(k, 'mark', yOf(M.sec(k.t)), 13);
-  for (const g of groups) for (const n of g.n) if (n.l && n.f === f) near(n, 'tail', yOf(M.sec(n.t + n.l)), 10);
-  if (!best) for (const g of groups) for (const n of g.n) if (n.l && n.f === f && p.y > yOf(M.sec(n.t + n.l)) && p.y < yOf(g.s) && Math.abs(p.x - (geo.x + (f + .5) * geo.lane)) < 12) best = { n, part: 'body' };
+  const reach = finger ? Math.max(15, Math.min(24, (yOf(0) - yOf(M.sec(snapStep()) - M.sec(0))) * .5)) : 15;
+  if (!bars) for (const g of groups) for (const n of g.n) if (n.f === f || n.f === 7) near(n, 'head', yOf(g.s), reach);
+  for (const k of marks()) { near(k, 'mark', yOf(M.sec(k.t)), finger ? reach : 13); if (k.l) near(k, 'tail', yOf(M.sec(k.t + k.l)), 10); }
+  if (!bars) for (const g of groups) for (const n of g.n) if (n.l && n.f === f) near(n, 'tail', yOf(M.sec(n.t + n.l)), 10);
+  if (!best) for (const k of marks()) if (k.l && mid(k) && Math.abs(p.x - geo.x - geo.w / 2) < geo.w * .2) best = { n: k, part: 'body' };
+  if (!best && !bars) for (const g of groups) for (const n of g.n) if (n.l && n.f === f && p.y > yOf(M.sec(n.t + n.l)) && p.y < yOf(g.s) && Math.abs(p.x - (geo.x + (f + .5) * geo.lane)) < 12) best = { n, part: 'body' };
   return best;
 }
 const wipe = list => { const k = new Set(list); cur().n = cur().n.filter(n => !k.has(n)); cur().m = marks().filter(n => !k.has(n)); for (const n of list) sel.delete(n); };
@@ -160,7 +163,7 @@ cv.addEventListener('pointerdown', e => {
   if (p.x < geo.x - 14 || p.x > geo.x + geo.w + 14) { if (e.shiftKey || tool === 'select') drag = { kind: 'box', x1: p.x, x2: p.x, s1: secAt(p.y), s2: secAt(p.y), add: new Set(sel) }; else { if (src) stop(); drag = { kind: 'scroll', y: p.y, now }; } return; }
   if (was && !e.button && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.timeStamp - was.at < 400 && Math.hypot(p.x - was.x, p.y - was.y) < 28 && (cur().n.includes(was.n) || marks().includes(was.n))) { drag = null; change(() => wipe([was.n])); return; }
   if (e.button === 2 || tool === 'erase') { drag = { kind: 'erase', before, any: false }; if (h) { wipe([h.n]); drag.any = true; refresh(); } return; }
-  if (h && h.part === 'mark' && tool === 'draw' && !e.shiftKey && !e.ctrlKey && !e.metaKey) { const n = { t: h.n.t, f, l: h.n.l }; wipe([h.n]); cur().n.push(n); sel = new Set([n]); refresh(); drag = { kind: 'new', before, n, y: p.y, x: p.x, l: n.l, again: true }; return; }
+  if (h && h.part === 'mark' && tool === 'draw' && !finger && !e.shiftKey && !e.ctrlKey && !e.metaKey) { const n = { t: h.n.t, f, l: h.n.l }; wipe([h.n]); cur().n.push(n); sel = new Set([n]); refresh(); drag = { kind: 'new', before, n, y: p.y, x: p.x, l: n.l, again: true }; return; }
   // a plain press takes only what is under the pointer; Shift (or Ctrl) works on several together
   const more = e.shiftKey || e.ctrlKey || e.metaKey || (e.pointerType === 'touch' && tool === 'select' && h && sel.has(h.n));
   if (h && !(h.part === 'body' && tool === 'draw' && !finger)) {
@@ -170,20 +173,22 @@ cv.addEventListener('pointerdown', e => {
     ui(); draw(); return;
   }
   if (e.shiftKey || tool === 'select') { drag = { kind: 'box', x1: p.x, x2: p.x, s1: secAt(p.y), s2: secAt(p.y), add: e.shiftKey ? new Set(sel) : new Set() }; sel = new Set(drag.add); ui(); draw(); return; }
-  if (f < 0 || f > 4) return; const n = { t: snapTo(M.tick(secAt(p.y))), f, l: 0 }; cur().n.push(n); sel = new Set([n]); refresh(); drag = { kind: 'new', before, n, y: p.y };
+  if (f < 0 || f > 4) return;
+  if (tool === 'bar') { const n = { t: snapTo(M.tick(secAt(p.y))), f: 9, l: 0 }; marks().push(n); sel.clear(); refresh(); drag = { kind: 'new', before, n, y: p.y }; return; }
+  const n = { t: snapTo(M.tick(secAt(p.y))), f, l: 0 }; cur().n.push(n); sel = new Set([n]); refresh(); drag = { kind: 'new', before, n, y: p.y };
 });
 cv.addEventListener('pointermove', e => {
   const p = pos(e); if (!S) return;
-  if (!drag) { const f = laneAt(p.x), h = f >= 0 && f < 5 && hit(p); cv.style.cursor = h ? h.part === 'tail' ? 'ns-resize' : h.part === 'mark' && tool === 'draw' ? 'copy' : 'grab' : p.x < geo.x || p.x > geo.x + geo.w ? 'ns-resize' : 'crosshair'; const g = f >= 0 && f < 5 && (!h || h.part === 'mark') ? { f, t: h ? h.n.t : snapTo(M.tick(secAt(p.y))) } : null; if (JSON.stringify(g) !== JSON.stringify(ghost)) { ghost = g; if (!src) draw(); } return; }
+  if (!drag) { const f = laneAt(p.x), h = f >= 0 && f < 5 && hit(p); cv.style.cursor = h ? h.part === 'tail' ? 'ns-resize' : h.part === 'mark' && tool === 'draw' && e.pointerType === 'mouse' ? 'copy' : 'grab' : p.x < geo.x || p.x > geo.x + geo.w ? 'ns-resize' : 'crosshair'; const g = f >= 0 && f < 5 && (!h || h.part === 'mark') ? { f, t: h ? h.n.t : snapTo(M.tick(secAt(p.y))) } : null; if (JSON.stringify(g) !== JSON.stringify(ghost)) { ghost = g; if (!src) draw(); } return; }
   const t = snapTo(M.tick(secAt(p.y)));
   if (drag.kind === 'box') { drag.x2 = p.x; drag.s2 = secAt(p.y); sel = new Set(drag.add); const a = Math.min(drag.s1, drag.s2), b = Math.max(drag.s1, drag.s2), l = laneAt(Math.min(drag.x1, drag.x2)), r = laneAt(Math.max(drag.x1, drag.x2)); for (const g of groups) if (g.s >= a && g.s <= b) for (const n of g.n) if (n.f === 7 || (n.f >= l && n.f <= r)) sel.add(n); for (const k of marks()) { const s = M.sec(k.t); if (s >= a && s <= b) sel.add(k); } ui(); draw(); }
   else if (drag.kind === 'scroll') seek(drag.now + (p.y - drag.y) / zoom);
   else if (drag.kind === 'erase') { const h = hit(p); if (h && h.part !== 'body') { wipe([h.n]); drag.any = true; refresh(); } }
   else if (drag.kind === 'new') { const l = drag.y - p.y > 12 ? Math.max(0, t - drag.n.t) : drag.l || 0; if (l !== drag.n.l) { drag.n.l = l; draw(); } }
   else if (drag.kind === 'tail') { if (!drag.any && Math.abs(p.y - drag.y) < 7) return; const o = drag.base.find(b => b[0] === drag.n), d = Math.max(0, t - drag.n.t) - o[1]; for (const [n, l] of drag.base) if (l || n === drag.n) n.l = Math.max(0, l + d); drag.any = true; draw(); }
-  else if (drag.kind === 'move') { if (!drag.any && Math.hypot(p.x - drag.x, p.y - drag.y) < 7) return; drag.any = true; const to = M.tick(secAt(p.y)) - drag.grab; let dt = Math.abs(to - drag.t) < snapStep() / 2 ? 0 : snapTo(to) - drag.t, df = drag.n.f > 4 ? 0 : Math.max(0, Math.min(4, laneAt(p.x))) - drag.base.find(b => b[0] === drag.n)[2]; dt = Math.max(dt, -Math.min(...drag.base.map(b => b[1]))); const fs = drag.base.map(b => b[2]).filter(f => f < 5); if (fs.length) df = Math.max(-Math.min(...fs), Math.min(4 - Math.max(...fs), df)); for (const [n, t, f] of drag.base) { n.t = t + dt; if (f < 5) n.f = f + df; } sortNotes(cur().n); groups = groupsOf(cur().n); for (const g of groups) { g.s = M.sec(g.t); g.kind = 0; } draw(); }
+  else if (drag.kind === 'move') { if (!drag.any && Math.hypot(p.x - drag.x, p.y - drag.y) < 7) return; drag.any = true; const to = M.tick(secAt(p.y)) - drag.grab; let dt = Math.abs(to - drag.t) < snapStep() / 2 ? 0 : snapTo(to) - drag.t, df = !(drag.n.f < 5) ? 0 : Math.max(0, Math.min(4, laneAt(p.x))) - drag.base.find(b => b[0] === drag.n)[2]; dt = Math.max(dt, -Math.min(...drag.base.map(b => b[1]))); const fs = drag.base.map(b => b[2]).filter(f => f < 5); if (fs.length) df = Math.max(-Math.min(...fs), Math.min(4 - Math.max(...fs), df)); for (const [n, t, f] of drag.base) { n.t = t + dt; if (f < 5) n.f = f + df; } sortNotes(cur().n); groups = groupsOf(cur().n); for (const g of groups) { g.s = M.sec(g.t); g.kind = 0; } draw(); }
 });
-const up = e => { if (e && e.pointerId != null) endTap('p' + e.pointerId); if (!drag) return; const d = drag; drag = null; if (e && e.type === 'pointerup' && !d.any && (d.kind === 'move' || d.kind === 'tail' || d.again && d.n.l === d.l)) lastTap = { n: d.n, x: d.x, y: d.y, at: e.timeStamp }; if (d.kind === 'new' || d.any) { remember(d.before); refresh(); } else { if (d.off) sel.delete(d.n); ui(); draw(); } };
+const up = e => { if (e && e.pointerId != null) endTap('p' + e.pointerId); if (!drag) return; const d = drag; drag = null; if (e && e.type === 'pointerup' && !d.any && (d.kind === 'move' || d.kind === 'tail' || d.again && d.n.l === d.l)) lastTap = { n: d.n, x: d.x, y: d.y, at: e.timeStamp }; if (d.kind === 'new' || d.any) { if (tool === 'bar') sel.clear(); /* so a pattern goes on every bar, not just this one */ remember(d.before); refresh(); } else { if (d.off) sel.delete(d.n); ui(); draw(); } };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => { ghost = null; if (!drag && !src) draw(); }); cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('wheel', e => { if (!S) return; e.preventDefault(); if (e.ctrlKey || e.metaKey) { $('zoom').value = zoom = Math.max(90, Math.min(700, zoom * Math.exp(-e.deltaY * .002))); draw(); } else seek(now - e.deltaY * (e.deltaMode ? 16 : 1) / zoom); }, { passive: false });
 { let on = false; const go = e => { const r = ov.getBoundingClientRect(); seek((e.clientX - r.left) / r.width * len()); }; ov.addEventListener('pointerdown', e => { on = true; ov.setPointerCapture(e.pointerId); go(e); }); ov.addEventListener('pointermove', e => on && go(e)); ov.addEventListener('pointerup', () => on = false); ov.addEventListener('pointercancel', () => on = false); }
@@ -244,7 +249,7 @@ function fill(name, own) {
   say(`${own ? 'Your pattern' : name} is on ${list.length} note${list.length > 1 ? 's' : ''}${gone ? `, replacing ${gone} old one${gone > 1 ? 's' : ''}` : ''}. Pick another to swap it.`);
 }
 function tapUi() {
-  chartUi(); styleUi(); const n = marks().length, T = target(); $('padT').textContent = src ? 'Tap' : tapMode ? n ? 'Keep tapping' : 'Touch here to start' : 'Play and tap'; tapBar(); $('tapT').textContent = T.list.length ? `Pattern goes on ${T.text}.${n && T.list.length !== n ? ` ${n} tap${n > 1 ? 's' : ''} waiting.` : ''}` : 'Play the song and press Tap (or T) wherever a note should go. Hold it for a held note.';
+  chartUi(); styleUi(); const n = marks().length, T = target(); $('padT').textContent = src ? 'Tap' : tapMode ? n ? 'Keep tapping' : 'Touch here to start' : 'Play and tap'; tapBar(); $('tapT').textContent = T.list.length ? `Pattern goes on ${T.text}.${n && T.list.length !== n ? ` ${n} tap${n > 1 ? 's' : ''} waiting.` : ''}` : 'Play the song and press Tap (or T) wherever a note should go. Hold it for a held note. Or press Add white bars and place them on the board yourself.';
   document.querySelectorAll('#pats button').forEach(b => b.disabled = !T.list.length || b.dataset.p === 'Follow the tune' && !an); $('ownB').disabled = !T.list.length; $('next').disabled = $('untap').disabled = !n; document.querySelectorAll('#from button').forEach((b, i) => b.setAttribute('aria-pressed', i === startF));
 }
 $('from').innerHTML = NAMES.map((n, i) => `<button aria-label="Start on ${n}" title="${n}" data-i="${i}" style="background:${COL[i]}"></button>`).join(''); $('pats').innerHTML = Object.keys(PATTERNS).map(p => `<button data-p="${p}">${p}</button>`).join('');
@@ -353,6 +358,7 @@ $('forget').onclick = () => { const q = styleSource(); if (q && q.saved) { delet
 // ---------- buttons ----------
 $('diffs').innerHTML = [...DIFFS].reverse().map(d => `<button role="tab" data-d="${d}">${d}</button>`).join('');
 $('diffs').onclick = e => { const d = e.target.dataset.d; if (d) { diff = d; $('lvl').value = d; sel.clear(); refresh(); if (src) { nextG = groups.findIndex(g => g.s > now + .02); if (nextG < 0) nextG = groups.length; } } };
+$('bars').onclick = () => { tool = tool === 'bar' ? 'draw' : 'bar'; ghost = null; sel.clear(); if (tool === 'bar') say('Tap the board to add a white bar. Drag one to move it, double-tap to delete it.', 5000); ui(); draw(); };
 $('tools').onclick = e => { const t = e.target.dataset.tool; if (t) { tool = t; ui(); draw(); } }; $('follow').onclick = e => { const f = e.target.dataset.f; if (f) { settings.follow = f; ui(); } };
 $('play').onclick = () => src ? stop() : play(); $('undo').onclick = () => travel(undo, redo); $('redo').onclick = () => travel(redo, undo); $('del').onclick = drop;
 const flag = k => { const ts = new Set([...sel].map(n => n.t)), g = cur().n.filter(n => ts.has(n.t)), on = !g.every(n => n[k]); change(() => g.forEach(n => { if (k === 'h') n.h ? delete n.h : n.h = 1; else on ? n.p = 1 : delete n.p; })); };
