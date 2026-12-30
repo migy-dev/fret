@@ -30,7 +30,9 @@ function fretByPitch(ph) {
     else { const lo = u[Math.floor(u.length * 0.1)], hi = u[Math.floor(u.length * 0.9)]; let pf = -1, pp = 0; ph.forEach(n => { let f = Math.round((n.p - lo) / (hi - lo) * 4); f = Math.max(0, Math.min(4, f)); const d = Math.round(n.p) - pp; if (pf >= 0 && f === pf && d) f = Math.max(0, Math.min(4, f + Math.sign(d))); if (pf >= 0 && !d) f = pf; pf = n.f = f; pp = Math.round(n.p); }); }
 }
 
-// opts: follow 'both'|'melody'|'drums', density 0..1, holds 0..2, taps bool
+// Which instruments to listen to: { melody, guitar, drums }, or one of 'both' (everything), 'melody', 'guitar', 'drums'.
+const whoPlays = f => typeof f === 'object' && f ? f : { melody: f === 'both' || f === 'melody', guitar: f === 'both' || f === 'guitar', drums: f === 'both' || f === 'drums' };
+// opts: follow (see above), density 0..1, holds 0..2, taps bool
 function autoChart(an, grid, res, opts) {
   const M = new TempoMap(grid.tempo, res), pad = grid.pad, T = t => M.tick(t + pad), S = t => M.sec(t);
   const q16 = res / 4, end = T(an.dur);
@@ -40,31 +42,40 @@ function autoChart(an, grid, res, opts) {
   const step = t => { const o = bars.get(Math.floor(t / (4 * res))); return o && o[2] >= 5 && o[1] < 0.45 * o[0] ? res / 3 : q16; };
   const Q = t => { const s = step(t); return Math.max(0, Math.round(t / s) * s); };
   const put = (list, len) => { const m = new Map(); for (const h of list) { const t = Q(T(h.t)); if (t >= end) continue; const o = m.get(t); if (!o || h.s > o.s) m.set(t, { ...h, t, e: len ? T(h.e) : 0 }); } return m; };
-  const mel = put(an.melody, true), kick = put(an.kick), snare = put(an.snare), hat = put(an.hat);
+  const who = whoPlays(opts.follow), solo = who.drums && !who.melody && !who.guitar, gtr = who.guitar ? put((an.guitar || []).filter(h => h.s >= .6), true) : new Map(), mel = put(an.melody, true), kick = put(an.kick), snare = put(an.snare), hat = put(an.hat);
   const minGap = 0.24 - 0.15 * opts.density, floor = 0.75 - 0.6 * opts.density;
   const thin = list => { const keep = []; for (const n of [...list].sort((a, b) => b.w - a.w)) if (!keep.some(k => Math.abs(S(k.t) - S(n.t)) < minGap - 0.012)) keep.push(n); return keep.sort((a, b) => a.t - b.t); };
   const metric = t => t % (4 * res) === 0 ? 0.35 : t % res === 0 ? 0.25 : t % (res / 2) === 0 ? 0.12 : 0;
 
-  let lead = opts.follow === 'drums' ? [] : thin([...mel.values()].filter(n => n.s + metric(n.t) > floor * 0.75).map(n => ({ ...n, w: n.s + metric(n.t) })));
-  const holdMin = [1.6, 0.7, 0.45][opts.holds] * res;
+  // The guitar is the backbone: its strikes come first, singing fills in where it leads or holds a long note.
+  const holdMin = [1.6, 0.7, 0.45][opts.holds] * res, cand = new Map();
+  if (who.melody) for (const n of mel.values()) { const long = n.e - n.t >= res; if (n.s + metric(n.t) > floor * (gtr.size ? 1.35 : 0.75) || long) cand.set(n.t, { ...n, w: who.guitar && gtr.size ? n.s * 0.75 + metric(n.t) + (long ? 0.3 : 0) : n.s + metric(n.t) }); }
+  for (const n of gtr.values()) { const w = n.s * 1.15 + metric(n.t), v = cand.get(n.t); if (n.s + 0.5 * metric(n.t) <= floor * 0.9 && !v) continue; cand.set(n.t, v ? { ...n, w: w + 0.3, e: v.e - v.t >= res ? v.e : n.e, sung: v.e - v.t >= res, g: 1 } : { ...n, w, g: 1 }); }
+  if (who.melody && gtr.size) for (const v of [...cand.values()].sort((a, b) => a.t - b.t)) { // a long sung note is held, unless the guitar is busy underneath it
+    if (cand.get(v.t) !== v || v.g && !v.sung || v.e - v.t < [2, 1.25, 0.75][opts.holds] * res || S(v.e) - S(v.t) < [1.3, 0.65, 0.45][opts.holds]) continue; const under = [...gtr.values()].filter(g => g.t > v.t + q16 && g.t < v.e - q16 && g.s >= 0.7); if (under.length <= (v.e - v.t) / res * [1.2, 2.3, 3.6][opts.holds]) { for (const t of [...cand.keys()]) if (t > v.t && t < v.e - q16 && (cand.get(t).g || cand.get(t).e - cand.get(t).t < res)) cand.delete(t); v.w += 1.5; v.keep = under; }
+  }
+  let lead = thin([...cand.values()]);
   lead.forEach((n, i) => { const nx = lead[i + 1] ? lead[i + 1].t : Infinity, z = Math.min(Math.round(n.e / q16) * q16, nx - q16); n.l = z - n.t >= holdMin ? z - n.t : 0; });
 
   // melody to frets: up in pitch goes right; a phrase that repeats gets the same shape every time
   const phrases = []; lead.forEach((n, i) => { const p = lead[i - 1], last = phrases[phrases.length - 1]; if (!p || n.t - Math.max(p.t + p.l, p.t) > res * 1.1 || last.length >= 24) phrases.push([n]); else last.push(n); });
-  phrases.forEach(fretByPitch);
+  phrases.forEach(p => { for (const l of [p.filter(n => n.g), p.filter(n => !n.g)]) if (l.length) fretByPitch(l); });
+  const strums = lead.filter(n => n.g && n.n >= 3).map(n => n.w).sort((a, b) => b - a), strum = strums[Math.floor(strums.length * 0.3)] ?? 9;
   const out = []; let taps = [];
   const strong = lead.map(n => n.w).sort((a, b) => b - a)[Math.floor(lead.length * 0.12)] ?? 9;
-  for (const n of lead) { out.push({ t: n.t, f: n.f, l: n.l }); const k = kick.get(n.t); if (n.t % res === 0 && k && k.s > 0.6 && n.w >= strong) out.push({ t: n.t, f: n.f >= 2 ? n.f - 2 : n.f + 2, l: n.l }); }
+  for (const n of lead) { out.push({ t: n.t, f: n.f, l: n.l }); const k = kick.get(n.t); if (n.t % res === 0 && k && k.s > 0.6 && n.w >= strong || n.g && n.n >= 3 && n.w >= strum && n.t % (res / 2) === 0) out.push({ t: n.t, f: n.f >= 2 ? n.f - 2 : n.f + 2, l: n.l }); }
 
-  if (opts.follow !== 'melody') {
-    const beatHits = new Map(); const add = (m, f, w) => { for (const h of m.values()) if (h.s * w + 0.5 * metric(h.t) > floor + 0.3) { const o = beatHits.get(h.t) || { t: h.t, fs: [], w: 0 }; o.fs.push(f); o.w = Math.max(o.w, h.s * w + metric(h.t)); beatHits.set(h.t, o); } };
-    add(kick, 0, 1.1); add(snare, 2, 1); if (opts.follow === 'drums' || opts.density > 0.45) add(hat, 3, 0.62);
+  // under a held sung note, the strong guitar strikes are tapped on another fret
+  if (opts.taps) for (const v of lead) if (v.keep && v.l >= res) { let last = v.t; for (const g of v.keep) if (g.t - v.t >= res / 2 && v.t + v.l - g.t >= res / 4 && S(g.t) - S(last) > 0.19) { const o = [0, 1, 2, 3, 4].filter(f => f !== v.f), i = Math.round((g.p - 45) / 9); taps.push({ t: g.t, f: o[Math.max(0, Math.min(3, i))], l: 0 }); last = g.t; } }
+  if (who.drums) {
+    const beatHits = new Map(); const add = (m, f, w) => { for (const h of m.values()) if (h.s * w + 0.5 * metric(h.t) > floor + (gtr.size ? 0.55 : 0.3)) { const o = beatHits.get(h.t) || { t: h.t, fs: [], w: 0 }; o.fs.push(f); o.w = Math.max(o.w, h.s * w + metric(h.t)); beatHits.set(h.t, o); } };
+    add(kick, 0, 1.1); add(snare, 2, 1); if (solo || opts.density > 0.45) add(hat, 3, 0.62);
     for (const h of beatHits.values()) if (h.fs.length > 1) h.fs = h.fs.filter(f => f !== 3 || h.w > 1.1).slice(0, 2);
-    const room = opts.follow === 'drums' ? 0 : Math.max(q16, 0);
+    const room = solo ? 0 : Math.max(q16, 0);
     for (const h of thin([...beatHits.values()])) {
       let ok = true, held = null;
       for (const n of lead) { if (n.t > h.t + res) break; if (h.t > n.t && h.t < n.t + n.l) { held = n; break; } if (Math.abs(n.t - h.t) <= room || (h.t >= n.t && h.t < n.t + n.l + room)) { ok = false; break; } }
-      if (held) { if (opts.taps && held.l >= 1.5 * res && h.t - held.t >= res / 2 && held.t + held.l - h.t >= res / 2 && h.t % (res / 2) === 0) { const f = held.f <= 2 ? held.f + 1 + (h.fs[0] ? 1 : 0) : held.f - 1 - (h.fs[0] ? 1 : 0); taps.push({ t: h.t, f, l: 0 }); } }
+      if (held) { if (opts.taps && !held.keep && held.l >= 1.5 * res && h.t - held.t >= res / 2 && held.t + held.l - h.t >= res / 2 && h.t % (res / 2) === 0) { const f = held.f <= 2 ? held.f + 1 + (h.fs[0] ? 1 : 0) : held.f - 1 - (h.fs[0] ? 1 : 0); taps.push({ t: h.t, f, l: 0 }); } }
       else if (ok) for (const f of h.fs) out.push({ t: h.t, f, l: 0 });
     }
   }
@@ -109,7 +120,7 @@ function buildFromRhythm(list, level, an, grid, res, opts) {
   // Copies the player's bars into untouched ones, matching bars that sound alike.
   function carry(b) {
     const slots = new Map(), add = (h, w) => { const t = T(h.t), n = Math.floor((t + q / 2) / bar), i = Math.min(15, Math.max(0, Math.round((t - n * bar) / q))); if (!slots.has(n)) slots.set(n, new Array(16).fill(0)); slots.get(n)[i] += Math.min(1.3, h.s) * w; };
-    an.kick.forEach(h => h.s > .6 && add(h, 1)); an.snare.forEach(h => h.s > .65 && add(h, 1)); an.melody.forEach(h => add(h, 1.2));
+    an.kick.forEach(h => h.s > .6 && add(h, 1)); an.snare.forEach(h => h.s > .65 && add(h, 1)); an.melody.forEach(h => add(h, 1.2)); (an.guitar || []).forEach(h => h.s > .6 && add(h, 1));
     const has = new Map(); for (const k of b) { const n = Math.floor(k.t / bar); if (!has.has(n)) has.set(n, []); has.get(n).push(k); }
     const nums = [...has.keys()].sort((x, y) => x - y), lo = nums[0], hi = nums[nums.length - 1]; let from = nums;
     if (nums.length >= 3) { const mid = nums.map(n => has.get(n).length).sort((x, y) => x - y)[nums.length >> 1]; from = nums.filter(n => (n !== lo && n !== hi) || has.get(n).length > mid / 2); }
@@ -128,6 +139,9 @@ function buildFromRhythm(list, level, an, grid, res, opts) {
   const auto = autoChart(an, grid, res, { ...opts, density: .85, taps: false }), cand = new Map(), put = (t, w) => { if (t < end && w > (cand.get(t) || 0)) cand.set(t, w); };
   const metric = t => t % bar === 0 ? 1 : t % res === 0 ? .8 : t % (res / 2) === 0 ? .45 : .1;
   for (const g of groupsOf(auto.d.Expert.n)) put(g.t, 1 + .5 * metric(g.t));
+  if (opts.style) { // the player's own taste decides which notes the harder levels add
+    const y = opts.style, V = songView(an, grid, res, y.lead); for (let t = Math.ceil(T(0) / q) * q; t < end; t += q) { const s = dot(y.w, slotX(t, V, res)) - y.thr; if (s > -1) put(t, 1.6 + Math.min(1.5, s) + .1 * metric(t)); }
+  }
   const offs = new Set(list.map(k => k.t % res));
   for (let i = 0; i < base.length - 1; i++) { const a = base[i].t, d = base[i + 1].t - a; if (d <= bar) for (const p of [2, 4]) if (d / p >= q) for (let x = 1; x < p; x++) { const t = Math.round((a + d * x / p) / 24) * 24; put(t, .15 + .3 * metric(t) + (offs.has(t % res) ? .2 : 0)); } }
 
@@ -149,7 +163,8 @@ function buildFromRhythm(list, level, an, grid, res, opts) {
   }
 
   // Frets are chosen once on the fullest version, so all the levels feel like the same song.
-  const all = at[3].map(k => { const s = S(k.t) - grid.pad, m = near(an.melody, s, .09), kk = near(an.kick, s, .05), sn = near(an.snare, s, .05); return { t: k.t, fs: k.fs, p: m ? m.p : null, kick: kk && kk.s > .6, snare: sn && sn.s > .65 }; });
+  const strikes = whoPlays(opts.follow).guitar ? (an.guitar || []).filter(h => h.s >= .6) : [];
+  const all = at[3].map(k => { const s = S(k.t) - grid.pad, m = near(strikes, s, .055) || near(an.melody, s, .09), kk = near(an.kick, s, .05), sn = near(an.snare, s, .05); return { t: k.t, fs: k.fs, p: m ? m.p : null, kick: kk && kk.s > .6, snare: sn && sn.s > .65 }; });
   const ph = []; all.forEach((k, i) => { if (i && k.t - all[i - 1].t <= res * 1.1 && ph[ph.length - 1].length < 32) ph[ph.length - 1].push(k); else ph.push([k]); });
   let last = 1, turn = 1; for (const g of ph) { const tuned = g.filter(k => k.p != null); if (tuned.length) fretByPitch(tuned); for (const k of g) { if (k.fs) { k.f = k.fs[0]; } else if (k.p == null) { if (k.snare) k.f = 2; else if (k.kick) k.f = 0; else { if (last + turn > 4 || last + turn < 0) turn = -turn; k.f = last + turn; } } if (k.f < 5) last = k.f; } }
   const byT = new Map(all.map(k => [k.t, k])), d = {};
@@ -157,7 +172,7 @@ function buildFromRhythm(list, level, an, grid, res, opts) {
       if (!(a.fs && r === mine)) fs = [...new Set(fs.map(f => compress(f, name)))]; for (const f of fs) n.push({ t: k.t, f, l: k.l || 0 }); });
     d[name] = { n: tidy(n), sp: [], m: [] }; });
   for (const name of R) d[name].sp = starPower(d[name].n, res);
-  return { d, sections: auto.sections };
+  return { d, sections: auto.sections, set: new Set(all.filter(k => k.fs).map(k => k.t)) };
 }
 
 function starPower(notes, res) {

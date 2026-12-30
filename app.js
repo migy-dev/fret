@@ -4,7 +4,7 @@ const COL = ['#40dc8b', '#ff6075', '#ffda50', '#509cff', '#ff9848'], DARK = ['#1
 const NAMES = ['green', 'red', 'yellow', 'blue', 'orange'];
 let S = null, M = null, an = null, song = null, buf = null, extras = [], ini = null, audioAsIs = false;
 let diff = 'Expert', tool = 'draw', now = 0, zoom = 250, sel = new Set(), undo = [], redo = [], clip = null, groups = [], isDemo = false, waves = null;
-const settings = { follow: 'both' };
+const settings = { follow: { melody: true, guitar: true, drums: true } };
 
 // ---------- state ----------
 const cur = () => S.d[diff], snapStep = () => +$('snap').value ? S.res * 4 / +$('snap').value : 1, snapTo = t => Math.max(0, Math.round(t / snapStep()) * snapStep()) | 0;
@@ -61,7 +61,7 @@ function ui() {
     return stat;
   }));
   $('count').textContent = cur().n.length ? `${groups.length} notes and chords, ${cur().n.filter(n => n.l).length} held, ${cur().sp.length} star power` : 'No notes yet';
-  document.querySelectorAll('#diffs button').forEach(b => b.setAttribute('aria-selected', b.dataset.d === diff)); document.querySelectorAll('#tools button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool)); $('bars').setAttribute('aria-pressed', tool === 'bar'); $('bars').textContent = tool === 'bar' ? 'Done with bars' : 'Add white bars'; document.querySelectorAll('#follow button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === settings.follow));
+  document.querySelectorAll('#diffs button').forEach(b => b.setAttribute('aria-selected', b.dataset.d === diff)); document.querySelectorAll('#tools button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool)); $('bars').setAttribute('aria-pressed', tool === 'bar'); $('bars').textContent = tool === 'bar' ? 'Done with bars' : 'Add white bars'; document.querySelectorAll('#follow button').forEach(b => b.setAttribute('aria-pressed', settings.follow[b.dataset.f]));
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; for (const i of ['del', 'force', 'tap', 'star']) $(i).disabled = !sel.size; $('derive').disabled = !S.d.Expert.n.length; $('auto').disabled = !an;
   tapUi(); $('selT').textContent = sel.size ? sel.size === 1 ? '1 selected. Drag to move it, or pull the end of a held note.' : `${sel.size} selected. Hold Shift and drag to move them together. A plain click picks just one.` : { draw: 'Press a lane to add a note. Drag up to hold it.', select: 'Drag a box around notes, or click one.', erase: 'Click or sweep over notes to remove them.', bar: 'Tap the board to add a white bar. Drag up to hold it, drag a bar to move it, double-tap to delete it.' }[tool];
   $('tempoT').textContent = S.tempo.length > 1 ? `Live tempo: ${S.tempo.length} small changes follow the band. Typing a BPM replaces them.` : 'One steady tempo for the whole song.';
@@ -133,7 +133,7 @@ function loop() {
 let W = 0, H = 0, geo = {};
 const yOf = s => geo.line - (s - now) * zoom, secAt = y => now + (geo.line - y) / zoom;
 function size() { const d = Math.min(2, devicePixelRatio || 1); for (const [c, x] of [[cv, cx], [ov, ox]]) { const r = c.getBoundingClientRect(); c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); x.setTransform(d, 0, 0, d, 0, 0); } W = cv.clientWidth; H = cv.clientHeight;
-  const pad = Math.max(74, Math.min(180, W * 0.19)), guide = Math.min(170, W * (W < 520 ? 0.2 : 0.25)), hw = Math.min(460, W - guide - pad - 44), x = Math.round(guide + Math.max(6, (W - guide - pad - 34 - hw) / 2)); $('pad').style.width = pad - 16 + 'px'; $('bars').style.width = pad - 16 + 'px'; geo = { guide, x, w: hw, lane: hw / 5, right: W - pad, line: H - Math.max(70, H * 0.16) }; placeGuides(); if (S) { drawOverview(); draw(); } }
+  const pad = Math.max(74, Math.min(180, W * 0.19)), guide = Math.min(190, W * (W < 520 ? 0.2 : 0.25)), hw = Math.min(460, W - guide - pad - 44), x = Math.round(guide + Math.max(6, (W - guide - pad - 34 - hw) / 2)); $('pad').style.width = pad - 16 + 'px'; $('bars').style.width = pad - 16 + 'px'; geo = { guide, x, w: hw, lane: hw / 5, right: W - pad, line: H - Math.max(70, H * 0.16) }; placeGuides(); if (S) { drawOverview(); draw(); } }
 function round(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
 let draw = function () {
   if (!S || !M || !W) return; const { x, w, lane, line, guide } = geo, c = cx, lo = secAt(H + 30), hi = secAt(-30), tLo = Math.max(0, M.tick(lo)), tHi = M.tick(hi);
@@ -187,14 +187,14 @@ function head(c, f, y, kind, on, al) {
   c.fillStyle = kind === 2 ? '#0b0e15' : '#fff'; const q = r * (kind ? .68 : .36); round(c, px - q, y - 7.5, q * 2, 9, 4.5); c.fill(); if (!kind) { c.fillStyle = 'rgba(0,0,0,.35)'; round(c, px - q * .5, y - 5, q, 4, 2); c.fill(); }
   if (on) { c.strokeStyle = '#fff'; c.lineWidth = 3; round(c, px - r - 3, y - 14, r * 2 + 6, 27, 13); c.stroke(); } c.globalAlpha = 1;
 }
-// The Sound, Tune and Drums strips. Each one can be switched off, or dragged by its name to anywhere on the board, even over the chart.
+// The Sound, Tune, Guitar and Drums strips. Each one can be switched off, or dragged by its name to anywhere on the board, even over the chart.
 // at: null = its usual place, 'left' / 'right' = against the chart, or a number = distance from the chart's left edge in chart widths.
-const GUIDES = ['sound', 'tune', 'drums'], guideSet = { sound: { on: true, at: null }, tune: { on: true, at: null }, drums: { on: true, at: null } };
+const GUIDES = ['sound', 'tune', 'guitar', 'drums'], guideSet = { guitar: { on: true, at: null }, sound: { on: true, at: null }, tune: { on: true, at: null }, drums: { on: true, at: null } };
 try { const o = JSON.parse(localStorage.getItem('fret-guides') || '{}'); for (const k of GUIDES) if (o[k]) { guideSet[k].on = o[k].on !== false; const a = o[k].at; guideSet[k].at = a === 'left' || a === 'right' || Number.isFinite(a) ? a : null; } } catch { }
 const keepGuides = () => { try { localStorage.setItem('fret-guides', JSON.stringify(guideSet)); } catch { } };
 let strips = {}, held = null; // strips: where each one is now, { x, w, home, over }
 function placeGuides() {
-  if (!geo.w) return; const { guide, x, w } = geo, part = W < 520 ? [.4, .3, .3] : [.45, .3, .25]; let home = 0, l = x - 3, r = x + w + 34;
+  if (!geo.w) return; const { guide, x, w } = geo, part = [.31, .2, .245, .245]; let home = 0, l = x - 3, r = x + w + 34;
   GUIDES.forEach((k, i) => { strips[k] = { w: guide * part[i], home }; home += guide * part[i]; });
   // strips set against the same side of the chart stand side by side, except ones that are off
   for (const k of [...GUIDES].reverse()) { const s = strips[k], g = guideSet[k]; if (g.at === 'left') { s.x = l - s.w; if (g.on) l -= s.w + 2; } }
@@ -212,6 +212,7 @@ function drawGuide(lo, hi) {
     if (k === 'sound' && waves) { const m = x + w / 2, half = w / 2 - 3, step = s.over || s.x !== s.home ? 1 : 2; c.fillStyle = '#60daca'; for (let y = 0; y < H; y += step) { const a = Math.floor((secAt(y + step) - S.pad) * waves.r), b = Math.max(a + 1, Math.floor((secAt(y) - S.pad) * waves.r)); let v = 0; for (let i = Math.max(0, a); i < b && i < waves.p.length; i++) v = Math.max(v, waves.p[i]); c.fillRect(m - v * half, y, v * half * 2, step); }
       if (an) { c.fillStyle = '#fff'; c.globalAlpha = s.over ? .8 : .75; for (const h of an.hits) { const t = h.t + S.pad; if (t < lo) continue; if (t > hi) break; if (h.s >= .5) c.fillRect(x + 1, yOf(t) - .75, w - 2, 1.5); } } }
     if (k === 'tune' && an) { const bw = Math.min(9, w * .3); c.fillStyle = '#e4eafa'; for (const n of an.melody) { if (n.t + S.pad > hi) break; if (n.e + S.pad < lo) continue; const y = yOf(n.t + S.pad), top = yOf(n.e + S.pad); round(c, x + 3 + Math.max(0, Math.min(1, (n.p - 45) / 42)) * (w - bw - 6), top, bw, Math.max(4, y - top), 3); c.fill(); } }
+    if (k === 'guitar' && an) { c.fillStyle = '#b79bff'; const l = an.guitar || []; for (let i = 0; i < l.length; i++) { const h = l[i], t = h.t + S.pad; if (t > hi) break; if (h.s < .6 || Math.max(t, h.e + S.pad) < lo) continue; let k = i + 1; while (k < l.length && l[k].s < .6) k++; const y = yOf(t), top = yOf(Math.min(h.e, k < l.length ? l[k].t - .04 : h.e) + S.pad), m = x + 5 + Math.max(0, Math.min(1, (h.p - 40) / 40)) * (w - 10); c.fillRect(m - 1.5, top, 3, Math.max(2, y - top)); c.fillRect(x + 2, y - 2, w - 4, h.s >= .75 ? 4 : 2); } }
     if (k === 'drums' && an) { const bw = Math.max(6, (w - 9) / 2), hits = (l, px, col, min) => { c.fillStyle = col; for (const h of l) { const t = h.t + S.pad; if (t < lo) continue; if (t > hi) break; if (h.s >= min) c.fillRect(px, yOf(t) - 2, bw, 4); } }; hits(an.kick, x + 3, '#ff8a5c', .65); hits(an.snare, x + 6 + bw, '#ffd23c', .7); }
     c.restore(); }
 }
@@ -396,9 +397,10 @@ function ideasFor(a, z) {
     if (best) add(`Like ${best.p.name}, matched`, () => { const c = copyPart(best.p, { a, z }); return c ? [...mine.filter(n => n.t < c.a || n.t >= c.z), ...c.notes] : []; });
   }
   if (an) {
-    const from = M.sec(a) - S.pad - 20, to = M.sec(z) - S.pad + 20, near = { ...an }; for (const k of ['melody', 'hits', 'kick', 'snare', 'hat']) near[k] = an[k].filter(h => h.t >= from && h.t <= to);
+    const from = M.sec(a) - S.pad - 20, to = M.sec(z) - S.pad + 20, near = { ...an }; for (const k of ['melody', 'guitar', 'hits', 'kick', 'snare', 'hat']) near[k] = (an[k] || []).filter(h => h.t >= from && h.t <= to);
     const auto = o => () => autoChart(near, g, res, { follow: 'both', density: .7, holds: 1, taps: true, ...o }).d[diff].n;
     // learn from the player's other notes, so the idea sounds like the rest of the chart
+    const saved = styles[stylePick]; if (saved) add(`Like ${stylePick}`, () => { const w = chartLike(saved, near, g, res); return w ? w.d[diff].n : []; });
     const base = groupsOf(rest).length >= 24 ? rest : own; let style = null; if (groupsOf(base).length >= 24) try { style = learnStyle(base, an, g, res); } catch { }
     const like = n => applyStyle(style, { Expert: { n }, Hard: { n: [] }, Medium: { n: [] }, Easy: { n: [] } }, near, g, res).d.Expert.n.filter(x => n.some(y => y.t === x.t)); // no extra moments, only the player's frets and holds
     if (style) add('Like the rest of your chart', () => {
@@ -406,10 +408,11 @@ function ideasFor(a, z) {
       const G = groupsOf(base), most = Math.ceil(G.length / Math.max(res, G[G.length - 1].t - G[0].t) * (z - a) * 1.15), keep = []; for (const k of c.sort((x, y) => y.s - x.s)) if (keep.length < most && keep.every(t => Math.abs(M.sec(t) - M.sec(k.t)) >= gap - .012)) keep.push(k.t); return like(keep.sort((x, y) => x - y).map(t => ({ t, f: 0, l: 0 })));
     });
     if (style && mine.length) add('Your rhythm, new frets', () => { const m = new Map(mine.map(n => [n.t, Math.max(...mine.filter(o => o.t === n.t).map(o => o.l))])); return like([...m].map(([t, l]) => ({ t, f: 0, l }))); });
+    add('Follows the guitar', auto({ follow: 'guitar', density: .85, holds: 1 }));
     add('Follows the singing', auto({ follow: 'melody', density: .85, holds: 2 }));
     add('Hits the drums', auto({ follow: 'drums', density: .75 }));
-    add('Singing and drums mixed', auto({ density: .9 }));
-    if (mine.length) add('Yours, with more notes', () => { const all = mine.map(n => ({ ...n })), was = all.length; for (const o of ['melody', 'both', 'drums']) for (const x of groupsOf(auto({ follow: o, density: 1 })().filter(inside))) if (all.every(n => Math.abs(M.sec(n.t) - M.sec(x.t)) >= gap - .012 && !(x.t > n.t && x.t < n.t + n.l + res / 8))) all.push({ ...x.n[0], l: 0 }); return all.length > was ? all : []; });
+    add('Everything mixed', auto({ density: .9 }));
+    if (mine.length) add('Yours, with more notes', () => { const all = mine.map(n => ({ ...n })), was = all.length; for (const o of ['guitar', 'melody', 'both', 'drums']) for (const x of groupsOf(auto({ follow: o, density: 1 })().filter(inside))) if (all.every(n => Math.abs(M.sec(n.t) - M.sec(x.t)) >= gap - .012 && !(x.t > n.t && x.t < n.t + n.l + res / 8))) all.push({ ...x.n[0], l: 0 }); return all.length > was ? all : []; });
   }
   const before = own.filter(n => n.t >= a - (z - a) && n.t < a); if (before.length > 2) add('Repeats the part before', () => before.map(n => ({ ...n, t: n.t + z - a })));
   const G = groupsOf(mine); if (G.length > 5) add('Yours, with fewer notes', () => { const keep = []; for (const x of [...G].sort((p, q) => (q.t % res === 0) - (p.t % res === 0) || (q.t % (res / 2) === 0) - (p.t % (res / 2) === 0) || p.t - q.t)) if (keep.every(k => Math.abs(M.sec(k.t) - M.sec(x.t)) >= Math.max(gap * 1.8, .24))) keep.push(x); return keep.length < G.length * .9 ? keep.flatMap(x => x.n) : []; });
@@ -421,8 +424,8 @@ function ideasFor(a, z) {
 let ear = null;
 function listenGrid() {
   const key = JSON.stringify([S.pad, S.tempo, S.res]); if (ear && ear.an === an && ear.key === key) return ear;
-  const q = S.res / 4, N = Math.ceil(M.tick(len()) / q) + 1, mk = () => new Float32Array(N), ch = { kick: mk(), snare: mk(), hits: mk(), sing: mk() }, pitch = mk(), put = (a, t, s) => { const i = Math.round(M.tick(t + S.pad) / q); if (i >= 0 && i < N) a[i] = Math.max(a[i], Math.min(1.5, s)); };
-  for (const k of ['kick', 'snare', 'hits']) for (const h of an[k]) put(ch[k], h.t, h.s);
+  const q = S.res / 4, N = Math.ceil(M.tick(len()) / q) + 1, mk = () => new Float32Array(N), ch = { kick: mk(), snare: mk(), hits: mk(), guitar: mk(), sing: mk() }, pitch = mk(), put = (a, t, s) => { const i = Math.round(M.tick(t + S.pad) / q); if (i >= 0 && i < N) a[i] = Math.max(a[i], Math.min(1.5, s)); };
+  for (const k of ['kick', 'snare', 'hits', 'guitar']) for (const h of an[k] || []) put(ch[k], h.t, h.s);
   for (const n of an.melody) { put(ch.sing, n.t, 1); const a = Math.max(0, Math.round(M.tick(n.t + S.pad) / q)), z = Math.min(N, Math.max(a + 1, Math.round(M.tick(n.e + S.pad) / q))); for (let i = a; i < z; i++) pitch[i] = n.p; }
   const F = an.feats || [], chord = Array.from({ length: N }, (_, i) => F[Math.min(F.length - 1, Math.max(0, Math.floor((M.sec(i * q) - S.pad) * an.featRate)))]);
   return ear = { an, key, q, N, ch, pitch, chord: F.length ? chord : null };
@@ -430,7 +433,7 @@ function listenGrid() {
 // How alike two places sound, 0 to 1. i, j: first 16ths; n: how many.
 function alike(i, j, n) {
   const { N, ch, pitch, chord } = ear; let s = 0, w = 0; if (i < 0 || j < 0) { const c = Math.max(-i, -j); i += c; j += c; n -= c; } n = Math.min(n, N - i, N - j); if (n < 16) return 0;
-  for (const [k, g] of [['kick', 1], ['snare', 1], ['hits', 1], ['sing', .8]]) { let x = 0, a = 0, b = 0; for (let t = 0; t < n; t++) { const u = ch[k][i + t], v = ch[k][j + t]; x += u * v; a += u * u; b += v * v; } if (a + b < 3) continue; s += g * x / (Math.sqrt(a * b) || 1); w += g; }
+  for (const [k, g] of [['kick', 1], ['snare', 1], ['hits', 1], ['guitar', 1], ['sing', .8]]) { let x = 0, a = 0, b = 0; for (let t = 0; t < n; t++) { const u = ch[k][i + t], v = ch[k][j + t]; x += u * v; a += u * u; b += v * v; } if (a + b < 3) continue; s += g * x / (Math.sqrt(a * b) || 1); w += g; }
   { let same = 0, on = 0; for (let t = 0; t < n; t++) { const u = pitch[i + t], v = pitch[j + t]; if (!u && !v) continue; on++; if (u && v && Math.abs(u - v) < .8) same++; } if (on > 12) { s += 1.6 * same / on; w += 1.6; } }
   if (chord) { let x = 0, m = 0; for (let t = 0; t < n; t += 4) { const u = chord[i + t], v = chord[j + t]; let d = 0, a = 0, b = 0; for (let c = 0; c < 12; c++) { d += u[c] * v[c]; a += u[c] * u[c]; b += v[c] * v[c]; } x += Math.max(0, d / (Math.sqrt(a * b) || 1)); m++; } s += 1.6 * Math.max(0, (x / m - .5) * 2); w += 1.6; }
   return w ? s / w : 0;
@@ -445,9 +448,9 @@ function lineUp(s, d) {
 function copyPart(s, d) {
   const L = lineUp(s, d); if (L.score < 0) return null; const res = S.res, q = res / 4, off = L.off, a = Math.max(d.a, s.a + off), z = Math.min(d.z, s.z + off); if (z - a < res) return null;
   const G = groupsOf(cur().n.filter(n => n.t >= s.a && n.t < s.z && n.t + off >= a && n.t + off < z)); if (!G.length) return null;
-  const ev = {}; for (const k of ['kick', 'snare', 'hits']) ev[k] = an[k].map(h => ({ t: M.tick(h.t + S.pad), s: h.s })); ev.sing = an.melody.map(n => ({ t: M.tick(n.t + S.pad), e: M.tick(n.e + S.pad), s: 1 }));
+  const ev = {}; for (const k of ['kick', 'snare', 'hits', 'guitar']) ev[k] = (an[k] || []).map(h => ({ t: M.tick(h.t + S.pad), s: h.s })); ev.sing = an.melody.map(n => ({ t: M.tick(n.t + S.pad), e: M.tick(n.e + S.pad), s: 1 }));
   const near = (k, t, w, min = 0) => { let b = null; const l = ev[k]; let lo = 0, hi = l.length; while (lo < hi) { const c = lo + hi >> 1; if (l[c].t < t - w) lo = c + 1; else hi = c; } for (; lo < l.length && l[lo].t <= t + w; lo++) if (l[lo].s >= min && (!b || Math.abs(l[lo].t - t) < Math.abs(b.t - t))) b = l[lo]; return b; };
-  const tol = t => Math.min(res * .2, .07 * M.bpm(t) / 60 * res), kinds = ['snare', 'kick', 'sing', 'hits'], exact = [], out = []; let moved = 0, dropped = 0, added = 0; const hitBy = { kick: [], snare: [] };
+  const tol = t => Math.min(res * .2, .07 * M.bpm(t) / 60 * res), kinds = ['snare', 'kick', 'guitar', 'sing', 'hits'], exact = [], out = []; let moved = 0, dropped = 0, added = 0; const hitBy = { kick: [], snare: [] };
   for (const g of G) {
     const t = g.t + off, w = tol(t), on = kinds.filter(k => near(k, g.t, w, .5)); for (const k of ['kick', 'snare']) if (on.includes(k)) hitBy[k].push(g);
     for (const n of g.n) exact.push({ ...n, t }); let u = t;
@@ -581,44 +584,47 @@ function rhythm() { // taps come first; in a chart started blank, the notes alre
 }
 $('charts').onchange = () => { stop(); S.v = +$('charts').value; sel.clear(); const has = d => S.d[d].n.length || marksOf(S.d[d]).length; if (!has(diff)) $('lvl').value = diff = DIFFS.find(has) || diff; refresh(); };
 $('chartNew').onclick = () => { stop(); let n; change(() => n = newChart('Blank 1', empty(), true)); say(`${n} is ready. Your other charts are still in the list.`); };
-$('chartDel').onclick = () => { stop(); const n = S.charts[S.v].name; change(() => { S.charts.splice(S.v, 1); stylePick = null; S.v = Math.max(0, S.v - 1); sel.clear(); }); say(`${n} deleted. Undo brings it back.`); };
+$('chartDel').onclick = () => { stop(); const n = S.charts[S.v].name; change(() => { S.charts.splice(S.v, 1); S.v = Math.max(0, S.v - 1); sel.clear(); }); say(`${n} deleted. Undo brings it back.`); };
 $('build').onclick = () => {
   const L = rhythm(), lv = $('lvl').value; if (!L.list.length || !an) return; stop(); let n;
-  const b = buildFromRhythm(L.list, lv, an, { pad: S.pad, tempo: S.tempo }, S.res, { ...opts(), extend: $('extend').checked });
+  const g = { pad: S.pad, tempo: S.tempo }, y = styles[stylePick], b = buildFromRhythm(L.list, lv, an, g, S.res, { ...opts(), extend: $('extend').checked, style: y });
+  if (y) { // the rhythm stays exactly as tapped; frets, chords and holds come from the saved chart, except where the player already chose frets
+    const w = applyStyle(y, b.d, an, g, S.res, true); if (w) for (const d of DIFFS) { const keep = b.d[d].n.filter(n => b.set.has(n.t)); b.d[d].n = tidy([...keep, ...w.d[d].n.filter(n => !b.set.has(n.t))]); b.d[d].sp = starPower(b.d[d].n, S.res); }
+  }
   change(() => { n = newChart('From taps 1', b.d); if (!S.events.some(e => e.x.startsWith('section '))) S.events.push(...b.sections); diff = lv; });
-  say(`${n}: ${[...DIFFS].reverse().map(d => `${d} ${groupsOf(S.d[d].n).length}`).join(', ')} notes. ${lv} is your rhythm.`, 8000);
+  say(`${n}: ${[...DIFFS].reverse().map(d => `${d} ${groupsOf(S.d[d].n).length}`).join(', ')} notes. ${lv} is your rhythm${y ? `, played like “${stylePick}”` : ''}.`, 8000);
 };
 
 // ---------- learning the player's style ----------
-let styles = {}, stylePick = null; // styles: learned from songs charted here, kept in this browser
-function styleSource() {
-  const v = $('styleSrc').value; if (v.startsWith('s:')) { const y = styles[v.slice(2)]; return y ? { style: y, name: v.slice(2), saved: true } : null; }
-  const c = S.charts[+v.slice(2)]; if (!c) return null; const n = d => groupsOf(c.d[d].n).length, d = n(diff) >= 24 ? diff : [...DIFFS].sort((a, b) => n(b) - n(a))[0]; return { chart: c, d, count: n(d), name: c.name };
-}
+let styles = {}, stylePick = null; // styles: from charts the player saved on purpose, by name, kept in this browser; stylePick: the one in use, or null
+try { stylePick = localStorage.getItem('fret-style') || null; } catch { }
+function pickStyle(k) { stylePick = k && styles[k] ? k : null; try { stylePick ? localStorage.setItem('fret-style', stylePick) : localStorage.removeItem('fret-style'); } catch { } ui(); }
 function styleUi() {
-  const sel = $('styleSrc'), opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; }, saved = Object.keys(styles).filter(k => !k.startsWith(songKey() + ' / '));
-  sel.replaceChildren(...S.charts.map((c, i) => opt('c:' + i, c.name)), ...saved.map(k => opt('s:' + k, 'Saved: ' + k))); if (stylePick && [...sel.options].some(o => o.value === stylePick)) sel.value = stylePick; else sel.value = 'c:0';
-  const q = styleSource(), open = q && q.chart === S.charts[S.v], few = q && q.chart && q.count < 24; $('restyle').disabled = !an || !q || open || few || !cur().n.length; $('styleNew').disabled = !an || !q || few; $('forget').hidden = !(q && q.saved);
-  $('styleT').textContent = !an ? 'Still listening to the song. This is ready in a moment.' : few ? `${q.name} needs at least 24 notes to learn from.` : `Learns the frets, chords and holds in ${q.name}${q.d ? ` (${q.d})` : ''}. ` + (open ? 'To restyle a chart, open that chart at the top first.' : `Restyling makes a copy of ${S.charts[S.v].name} with the same timing, except where a new hold takes over.`);
+  const names = Object.keys(styles).reverse(), fill = (sel, none) => { const o = (v, t) => { const e = document.createElement('option'); e.value = v; e.textContent = t; return e; }; sel.replaceChildren(o('', none), ...names.map(k => o(k, k))); sel.value = stylePick || ''; };
+  if (stylePick && !styles[stylePick]) stylePick = null; fill($('styleSrc'), names.length ? 'Choose a saved chart' : 'Nothing saved yet'); fill($('buildStyle'), 'Let Fret decide');
+  const n = groupsOf(cur().n).length; $('styleSave').disabled = !an || n < 24; $('styleName').placeholder = styleName(); $('styleSrc').disabled = $('buildStyle').disabled = !names.length; $('restyle').disabled = !an || !stylePick || !cur().n.length; $('styleNew').disabled = !an || !stylePick; $('forget').hidden = !stylePick;
+  $('styleT').textContent = !an ? 'Still listening to the song. This is ready in a moment.' : stylePick ? `Restyling makes a copy of ${S.charts[S.v].name} with the same timing, except where a new hold takes over.` : 'Open a chart you really like, in any song, and save it above. Fret only learns from charts you save.';
+  $('styleSaveT').textContent = an && n < 24 ? `This chart needs at least 24 notes on ${diff} before it can be saved.` : `Learns the frets, chords, holds and which instruments you follow from ${S.charts[S.v].name} (${diff}).`;
 }
+const styleName = () => songKey() + (S.charts.length > 1 ? ', ' + S.charts[S.v].name : '');
+$('styleSave').onclick = () => {
+  if (!an) return; const k = $('styleName').value.trim().slice(0, 60) || styleName(), had = !!styles[k], y = learnStyle(cur().n, an, { pad: S.pad, tempo: S.tempo }, S.res); delete styles[k]; styles[k] = y; const ks = Object.keys(styles); while (ks.length > 40) delete styles[ks.shift()];
+  put('styles', styles); $('styleName').value = ''; pickStyle(k); say(`${had ? 'Updated' : 'Saved'} “${k}”. Build from my taps will use it too.`, 5000);
+};
 const songKey = () => (S.title.trim() || 'Untitled');
-function learned() {
-  const q = styleSource(); if (!q) return null; if (q.saved) return q.style; const y = learnStyle(q.chart.d[q.d].n, an, { pad: S.pad, tempo: S.tempo }, S.res);
-  if (!isDemo) { const k = songKey() + ' / ' + q.name; delete styles[k]; styles[k] = y; const ks = Object.keys(styles); while (ks.length > 20) delete styles[ks.shift()]; put('styles', styles); } return y;
-}
 function useStyle(whole) {
-  if (!an) return; stop(); const y = learned(); if (!y) return; const g = { pad: S.pad, tempo: S.tempo }, src = S.charts[S.v].name, r = whole ? chartLike(y, an, g, S.res) : applyStyle(y, S.d, an, g, S.res); if (!r) return say('There was not enough in the song to build from. Try another chart to learn from.');
-  let n; const from = styleSource().name; stylePick = $('styleSrc').value; change(() => { n = newChart(whole ? 'My style 1' : src.replace(/ in my style( \d+)?$/, '') + ' in my style', r.d); }); const h = groupsOf(cur().n).filter(g => g.n.some(n => n.l)).length;
+  if (!an) return; stop(); const y = styles[stylePick]; if (!y) return; const g = { pad: S.pad, tempo: S.tempo }, src = S.charts[S.v].name, r = whole ? chartLike(y, an, g, S.res) : applyStyle(y, S.d, an, g, S.res); if (!r) return say('There was not enough in the song to build from. Try another saved chart.');
+  let n; const from = stylePick; change(() => { n = newChart(whole ? 'My style 1' : src.replace(/ in my style( \d+)?$/, '') + ' in my style', r.d); }); const h = groupsOf(cur().n).filter(g => g.n.some(n => n.l)).length;
   say(`${n}: ${groups.length} notes on ${diff}, ${h} held, learned from ${from}.`, 8000);
 }
-$('styleSrc').onchange = () => { stylePick = $('styleSrc').value; styleUi(); }; $('restyle').onclick = () => useStyle(false); $('styleNew').onclick = () => useStyle(true);
-$('forget').onclick = () => { const q = styleSource(); if (q && q.saved) { delete styles[q.name]; put('styles', styles); stylePick = null; styleUi(); say('Forgot the style from ' + q.name); } };
+$('styleSrc').onchange = () => pickStyle($('styleSrc').value); $('buildStyle').onchange = () => pickStyle($('buildStyle').value); $('restyle').onclick = () => useStyle(false); $('styleNew').onclick = () => useStyle(true);
+$('forget').onclick = () => { const k = stylePick; if (!k) return; delete styles[k]; put('styles', styles); pickStyle(null); say(`Forgot “${k}”.`); };
 
 // ---------- buttons ----------
 $('diffs').innerHTML = [...DIFFS].reverse().map(d => `<button role="tab" data-d="${d}">${d}</button>`).join('');
 $('diffs').onclick = e => { const d = e.target.dataset.d; if (d) { diff = d; $('lvl').value = d; sel.clear(); refresh(); if (src) { nextG = groups.findIndex(g => g.s > now + .02); if (nextG < 0) nextG = groups.length; } } };
 $('bars').onclick = () => { tool = tool === 'bar' ? 'draw' : 'bar'; ghost = null; sel.clear(); if (tool === 'bar') say('Tap the board to add a white bar. Drag one to move it, double-tap to delete it.', 5000); ui(); draw(); };
-$('tools').onclick = e => { const t = e.target.closest('button')?.dataset.tool; if (t) { tool = t; ui(); draw(); } }; $('follow').onclick = e => { const f = e.target.dataset.f; if (f) { settings.follow = f; ui(); } };
+$('tools').onclick = e => { const t = e.target.closest('button')?.dataset.tool; if (t) { tool = t; ui(); draw(); } }; $('follow').onclick = e => { const f = e.target.dataset.f, w = settings.follow; if (f) { if (w[f] && Object.values(w).filter(Boolean).length === 1) return say('Leave at least one on.', 2000); w[f] = !w[f]; ui(); } };
 $('play').onclick = () => src ? stop() : play(); $('undo').onclick = () => travel(undo, redo); $('redo').onclick = () => travel(redo, undo); $('del').onclick = drop;
 const flag = k => { const ts = new Set([...sel].map(n => n.t)), g = cur().n.filter(n => ts.has(n.t)), on = !g.every(n => n[k]); change(() => g.forEach(n => { if (k === 'h') n.h ? delete n.h : n.h = 1; else on ? n.p = 1 : delete n.p; })); };
 $('force').onclick = () => flag('h'); $('tap').onclick = () => flag('p');
@@ -655,12 +661,12 @@ function outline(b) { const r = 200, n = Math.ceil(b.duration * r), p = new Floa
 let job = 0;
 async function listen(b, show) {
   const o = new OfflineAudioContext(2, Math.ceil(b.duration * 22050), 22050), s = o.createBufferSource(); s.buffer = b; s.connect(o.destination); s.start(); const r = await o.startRendering(), L = r.getChannelData(0).slice(), R = r.getChannelData(1).slice();
-  return new Promise((ok, no) => { const w = new Worker('dsp.js'); w.onerror = e => { w.terminate(); no(new Error('The auto-charter could not start. ' + (e.message || ''))); }; w.onmessage = e => { const d = e.data; if (d.error) { w.terminate(); no(new Error(d.error)); } else if (d.done) { w.terminate(); ok(d.done); } else if (show) busy(d.m, d.p); }; w.postMessage({ L, R }, [L.buffer, R.buffer]); });
+  return new Promise((ok, no) => { const w = new Worker('dsp.js?v=14'); w.onerror = e => { w.terminate(); no(new Error('The auto-charter could not start. ' + (e.message || ''))); }; w.onmessage = e => { const d = e.data; if (d.error) { w.terminate(); no(new Error(d.error)); } else if (d.done) { w.terminate(); ok(d.done); } else if (show) busy(d.m, d.p); }; w.postMessage({ L, R }, [L.buffer, R.buffer]); });
 }
 const empty = () => Object.fromEntries(DIFFS.map(d => [d, { n: [], sp: [], m: [] }]));
 // A song can hold several charts. S.d is always the open one.
 const blank = () => Object.defineProperty({ title: '', artist: '', charter: '', res: 192, pad: 0, tempo: [{ t: 0, b: 120 }], ts: [{ t: 0, n: 4 }], events: [], charts: [{ name: 'Chart 1', d: empty() }], v: 0, raw: {} }, 'd', { get() { return this.charts[this.v].d; }, set(d) { this.charts[this.v].d = d; } });
-function reset() { area = null; ear = null; $('copyTo').hidden = true; looping = false; stylePick = null; $('lvl').value = 'Expert'; undo = []; redo = []; sel.clear(); now = 0; an = null; diff = 'Expert'; }
+function reset() { area = null; ear = null; $('copyTo').hidden = true; looping = false; $('lvl').value = 'Expert'; undo = []; redo = []; sel.clear(); now = 0; an = null; diff = 'Expert'; }
 function firstNote() { const g = groups[0]; seek(g ? Math.max(0, g.s - .15) : 0); }
 async function newSong(blob, name, b, demo) {
   const id = ++job; stop(); busy('Opening the song', 0);
@@ -744,7 +750,7 @@ addEventListener('pagehide', () => { if (kT) keepNow(); }); document.addEventLis
 
 new ResizeObserver(size).observe($('stage')); document.fonts && document.fonts.ready.then(() => { if (S) { drawOverview(); draw(); } });
 (async () => {
-  size(); await idb; if (db) { const y = await get('styles'); if (y) styles = y; await loadLib(); if (job) return; const last = await get('last'), id = lib.some(e => e.id === last) ? last : lib.length ? lib[lib.length - 1].id : null; if (id) try { await openSaved(id, true); return; } catch { job = 0; } }
+  size(); await idb; if (db) { const y = await get('styles'); if (y) { styles = y; if (S) ui(); } await loadLib(); if (job) return; const last = await get('last'), id = lib.some(e => e.id === last) ? last : lib.length ? lib[lib.length - 1].id : null; if (id) try { await openSaved(id, true); return; } catch { job = 0; } }
   if (job) return; busy('Getting ready', 0); const b = await demoSong(); if (!job) await newSong(null, 'Practice loop', b, true);
 })().catch(e => { busy(null); say(e.message || 'Something went wrong while starting.'); });
 

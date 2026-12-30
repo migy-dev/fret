@@ -213,14 +213,17 @@ function analyze(L, R, progress = () => {}) {
     const w = Math.round(FPS * 0.35), cum = new Float64Array((F + 1) * 12); for (let f = 0; f < F; f++) for (let c = 0; c < 12; c++) cum[(f + 1) * 12 + c] = cum[f * 12 + c] + chroma[f * 12 + c];
     for (let f = w; f < F - w; f++) { let xy = 0, xx = 0, yy = 0; for (let c = 0; c < 12; c++) { const x = cum[f * 12 + c] - cum[(f - w) * 12 + c], y = cum[(f + w) * 12 + c] - cum[f * 12 + c]; xy += x * y; xx += x * x; yy += y * y; } cc[f] = xx && yy ? 1 - xy / Math.sqrt(xx * yy) : 0; } }
   const melody = findMelody(M, vf);
+  let guitar = []; if (typeof findGuitar === 'function') try { progress(0.76, 'Finding the guitar'); guitar = findGuitar(A, M, p => progress(0.76 + 0.12 * p, 'Finding the guitar')); } catch (x) { console.warn('guitar', x); }
   progress(0.88, 'Finding the beat');
   const beat = findBeats(env, kick, snare, cc, dur);
   // coarse picture of the sound twice a second, to spot where sections change
   const step = Math.round(FPS / 2), feats = [];
   for (let f = 0; f + step <= F; f += step) { const v = new Array(18).fill(0); for (let j = f; j < f + step; j++) { for (let c = 0; c < 12; c++) v[c] += chroma[j * 12 + c]; for (let b = 0; b < 6; b++) { const a = [1, 6, 20, 60, 160, 320][b], z = [6, 20, 60, 160, 320, 512][b]; let s = 0; for (let k = a; k < z; k += 3) s += lg[j * B + k]; v[12 + b] += s / (z - a); } } const n = Math.hypot(...v.slice(0, 12)) || 1; for (let c = 0; c < 12; c++) v[c] /= n; for (let b = 12; b < 18; b++) v[b] /= step; feats.push(v); }
   progress(1, 'Done');
-  return { dur, ...beat, melody, kick: peaks(kick, 1.7, 0.3), snare: peaks(snare, 1.8, 0.35), hat: peaks(hat, 1.6, 0.35), hits: peaks(env, 1.5, 0.3), feats, featRate: FPS / step };
+  return { dur, ...beat, melody, guitar, kick: peaks(kick, 1.7, 0.3), snare: peaks(snare, 1.8, 0.35), hat: peaks(hat, 1.6, 0.35), hits: peaks(env, 1.5, 0.3), feats, featRate: FPS / step };
 }
-if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) self.onmessage = e => {
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) { try { importScripts('guitar.js?v=14'); } catch (x) { console.warn('guitar', x); }
+self.onmessage = e => {
   try { self.postMessage({ done: analyze(e.data.L, e.data.R, (p, m) => self.postMessage({ p, m })) }); } catch (x) { self.postMessage({ error: String(x && x.message || x) }); }
 };
+}
