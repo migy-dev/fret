@@ -30,3 +30,4 @@ It is plain HTML and JavaScript with nothing to build. Serve the folder with any
 - `chart.js`: writes the notes, and reads and writes `.chart` files
 - `style.js`: learns patterns from your own charts
 - `files.js`: zips, audio encoding and the practice loop
+- `highway.js`: checks a picture or video and turns it into a Clone Hero highway

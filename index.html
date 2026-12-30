@@ -4,7 +4,7 @@
 <link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Fret"><meta name="theme-color" content="#14171f">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="studio.css?v=17">
+<link rel="stylesheet" href="studio.css?v=18">
 </head><body>
 
 <div id="app" data-view="stage">
@@ -42,6 +42,7 @@
 <button data-pane="generate" aria-pressed="true">Generate</button>
 <button data-pane="rhythm" aria-pressed="false">Taps</button>
 <button data-pane="settings" aria-pressed="false">Extras</button>
+<button data-pane="highway" aria-pressed="false">Highway</button>
 </nav>
 <div id="generate"><section><h2><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-9 4 18 3-9h4"/></svg>Auto-chart</h2><div class="seg" id="follow"><button data-f="melody">Melody</button><button data-f="guitar">Guitar</button><button data-f="drums">Drums</button></div><p>Turn on what the notes should follow. With Guitar on, it leads and the others fill in around it.</p>
 <label for="density">Note density <output id="densityValue"></output></label><input type="range" id="density" min="0" max="100" value="70"><div class="ends"><span>Fewer</span><span>More</span></div>
@@ -64,6 +65,14 @@
 <button id="restyle" class="full main">Restyle the open chart</button><button id="styleNew" class="full">Chart the whole song my way</button><button id="forget" class="full" hidden>Forget this saved chart</button><p id="styleT"></p></section>
 <section><h2>Headphones</h2><button id="calOpen" class="full" style="margin-top:0">Check headphone delay</button><p id="calNow"></p></section>
 <section><h2>Send to another device</h2><textarea id="code" aria-label="Chart code" placeholder="Paste a chart code here" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea><div class="row" style="margin-top:7px"><button id="send">Make code</button><button id="codeCopy" class="main" hidden>Copy</button><button id="receive">Open code</button></div><p>Sends the open chart, not the song. The other device needs the same song file.</p></section></div>
+<div id="highway" hidden><section><h2>Highways</h2><p id="hwEmpty">Put your own picture or video on the highway. Fret checks if notes will be easy to see and fixes what it can.</p><button id="hwOpen" class="full main" style="margin-top:0">Choose a picture or video</button><input type="file" id="hwFile" accept="image/*,video/*" hidden><p id="hwT" role="status"></p></section>
+<section id="hwMake" hidden><canvas id="hwView" role="img" aria-label="How the highway will look in the game"></canvas><strong id="hwVerdict"></strong><ul id="hwChecks"></ul>
+<canvas id="hwCrop" tabindex="0" role="img" aria-label="The part of the picture that is used. Drag it, or use the arrow keys."></canvas>
+<label for="hwZoom">Zoom in</label><input type="range" id="hwZoom" min="1" max="4" step="0.05"><label for="hwDim">Darken</label><input type="range" id="hwDim" min="0" max="0.9" step="0.05">
+<div id="hwVideo"><label for="hwStart">Start at <span id="hwStartT"></span></label><input type="range" id="hwStart" min="0" max="1" step="0.1"><label for="hwLen">Length of the loop</label><select id="hwLen"><option value="1">1 second</option><option value="2">2 seconds</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option></select></div>
+<label class="hwTick"><input type="checkbox" id="hwSoft">Soften the picture</label><label class="hwTick"><input type="checkbox" id="hwLoop"><span id="hwLoopL">Smooth loop</span></label>
+<label for="hwName">Name</label><input type="text" id="hwName" maxlength="40"><button id="hwSave" class="full main">Save highway</button><button id="hwFrame" class="full">Save this frame as a picture</button><button id="hwCancel" class="full">Cancel</button></section>
+<section><div id="hwList"></div><p id="hwHow">The one on this song is added to its export, so Clone Hero uses it for that song. Download is for using it on every song: pictures go in Clone Hero’s Custom &gt; Highways folder, videos in Custom &gt; Video Highways.</p></section></div>
 </aside>
 <nav id="mobile" aria-label="Workspace">
 <button data-show="project" aria-pressed="false">Project</button>
@@ -89,6 +98,7 @@
 <li><strong>Find a section</strong><p>Press Play and click the bottom timeline to jump. Slow down with Speed for tricky passages.</p></li>
 <li><strong>Get new ideas for a part</strong><p>Drag across the bottom timeline, tap a part’s name, or right-click it, then press Suggest notes. Use the arrows to flip through ideas, Loop to hear them, and Keep the one you like.</p></li>
 <li><strong>Make a solo</strong><p>Pick an area on the timeline and press Solo. Flip through the styles, Loop to hear them, then Keep. Clone Hero shows a live percentage and gives bonus points. Fret can also find a spot for you under Chart settings.</p></li>
+<li><strong>Make your own highway</strong><p>Under Chart settings, open Highway and choose a picture or a short video. Fret tells you if it will work, shows it in 3D, and adds it to your song.</p></li>
 <li><strong>Too easy or too hard?</strong><p>Open a difficulty and press Harder or Easier. Only that one changes. Press again for more, or Reset all difficulties to go back.</p></li>
 <li><strong>Copy a chorus</strong><p>Pick the part you like, press Copy to…, and choose where it comes back. Fret lines the two up by ear and adjusts notes where the drums or singing differ.</p></li>
 <li><strong>Line notes up with the sound</strong><p>Drag Sound, Tune, Guitar or Drums by its name to move that strip next to the chart or on top of it. Tap a name to turn it off or on, and double-tap to put it back.</p></li>
@@ -97,5 +107,5 @@
 </ol>
 <details><summary>Keyboard shortcuts</summary><dl id="keys"><dt>Space</dt><dd>Play or pause</dd><dt>1 to 5</dt><dd>Add a fret at the line. Works while playing; hold for a held note</dd><dt>0</dt><dd>Open note</dd><dt>T</dt><dd>Tap a blank mark while playing</dd><dt>N</dt><dd>Jump to the next tap</dd><dt>↑ ↓</dt><dd>Step through time</dd><dt>← →</dt><dd>Move the selected note across frets</dd><dt>Shift + click</dt><dd>Select more than one note or tap</dd><dt>Shift + drag</dt><dd>Move the selected ones together, or draw a box on empty space</dd><dt>Shift + arrows</dt><dd>Move everything selected</dd><dt>Double-click</dt><dd>Delete a note or white bar. Right-click works too</dd><dt>Ctrl + C, X, V</dt><dd>Copy, cut, paste at the line</dd><dt>Ctrl + Z, Y</dt><dd>Undo, redo</dd><dt>Ctrl + scroll</dt><dd>Zoom</dd></dl></details>
 </dialog>
-<script src="chart.js?v=17"></script><script src="style.js?v=17"></script><script src="files.js?v=17"></script><script src="app.js?v=17"></script>
+<script src="chart.js?v=18"></script><script src="style.js?v=18"></script><script src="files.js?v=18"></script><script src="app.js?v=18"></script><script src="highway.js?v=18"></script>
 </body></html>

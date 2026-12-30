@@ -147,6 +147,7 @@ let draw = function () {
   }
   c.fillStyle = '#383f50';
   c.fillRect(x + w, 0, 1, H);
+  if (typeof drawHighway === 'function') { drawHighway(c, x, w); if (hwBoard.el) { c.fillStyle = 'rgba(255,255,255,.28)'; for (let i = 0; i <= 5; i++) c.fillRect(x + i * lane, 0, 1, H); } }
   for (const s of solosNow()) { const a = Math.min(H + 5, yOf(M.sec(s.t))), b = Math.max(-5, yOf(M.sec(s.t + s.l))); if (a < 0 || b > H) continue; c.fillStyle = 'rgba(255,122,214,.09)'; c.fillRect(x, b, w, a - b); c.fillStyle = '#ff8fd8'; c.fillRect(x - 5, b, 3, a - b); c.fillRect(x + w + 2, b, 3, a - b); c.font = '700 15px "Segoe UI",sans-serif'; c.textAlign = 'left'; c.fillText('SOLO', x + w + 9, Math.max(b + 18, Math.min(a - 6, H * .3))); }
   for (const s of cur().sp) { const a = yOf(M.sec(s.t)), b = yOf(M.sec(s.t + s.l)); if (a < -20 || b > H + 20) continue; c.fillStyle = 'rgba(120,215,255,.11)'; c.fillRect(x, b - 9, w, a - b + 18); c.fillStyle = '#9fe3ff'; c.fillRect(x, b - 9, 4, a - b + 18); c.fillRect(x + w - 4, b - 9, 4, a - b + 18); }
   if (area) { const a = Math.min(H, yOf(M.sec(area.a))), b = Math.max(0, yOf(M.sec(area.z))); if (a > 0 && b < H) { c.fillStyle = 'rgba(113,239,207,.09)'; c.fillRect(x, b, w, a - b); c.fillStyle = '#71efcf'; for (const y of [yOf(M.sec(area.a)), yOf(M.sec(area.z))]) c.fillRect(x - 6, y - 1, w + 12, 2); } }
@@ -375,7 +376,7 @@ function fill(name, own) {
   say(`${own ? 'Your pattern' : name} is on ${list.length} note${list.length > 1 ? 's' : ''}${gone ? `, replacing ${gone} old one${gone > 1 ? 's' : ''}` : ''}. Pick another to swap it.`);
 }
 function tapUi() {
-  chartUi(); styleUi(); soloUi(); const n = marks().length, T = target(); $('padT').textContent = src ? 'Tap' : 'Play and tap'; areaUi(); $('tapT').textContent = T.list.length ? `Pattern goes on ${T.text}.${n && T.list.length !== n ? ` ${n} tap${n > 1 ? 's' : ''} waiting.` : ''}` : 'Play the song and press Tap (or T) wherever a note should go. Hold it for a held note. Or press Add white bars and place them on the board yourself.';
+  chartUi(); styleUi(); soloUi(); if (typeof hwSync === 'function') hwSync(); const n = marks().length, T = target(); $('padT').textContent = src ? 'Tap' : 'Play and tap'; areaUi(); $('tapT').textContent = T.list.length ? `Pattern goes on ${T.text}.${n && T.list.length !== n ? ` ${n} tap${n > 1 ? 's' : ''} waiting.` : ''}` : 'Play the song and press Tap (or T) wherever a note should go. Hold it for a held note. Or press Add white bars and place them on the board yourself.';
   document.querySelectorAll('#pats button').forEach(b => b.disabled = !T.list.length || b.dataset.p === 'Follow the tune' && !an); $('ownB').disabled = !T.list.length; $('next').disabled = $('untap').disabled = !n; document.querySelectorAll('#from button').forEach((b, i) => b.setAttribute('aria-pressed', i === startF));
 }
 $('from').innerHTML = NAMES.map((n, i) => `<button aria-label="Start on ${n}" title="${n}" data-i="${i}" style="background:${COL[i]}"></button>`).join(''); $('pats').innerHTML = Object.keys(PATTERNS).map(p => `<button data-p="${p}">${p}</button>`).join('');
@@ -711,7 +712,7 @@ async function openChart(txt, ablob, aname, rest, iniT) {
 }
 const isA = f => /^(audio|video)\//.test(f.type) || /\.(mp3|ogg|opus|wav|flac|m4a|aac|mp4|webm|mov|mkv)$/i.test(f.name);
 async function take(list) {
-  try { let fs = [...list]; if (!fs.length) return; const z = fs.find(f => /\.zip$/i.test(f.name)); if (z) fs = await readZip(z);
+  try { let fs = [...list]; if (!fs.length) return; if (fs.length === 1 && /^image\//.test(fs[0].type) && typeof hwOpenFile === 'function') { document.querySelector('[data-show=inspector]').click(); document.querySelector('[data-pane=highway]').click(); return hwOpenFile(fs[0]); } const z = fs.find(f => /\.zip$/i.test(f.name)); if (z) fs = await readZip(z);
     const ch = fs.find(f => /\.chart$/i.test(f.name)), pick = fs.filter(isA).sort((a, b) => /^song\./i.test(b.name) - /^song\./i.test(a.name) || /\.(mp4|webm|mov|mkv)$/i.test(a.name) - /\.(mp4|webm|mov|mkv)$/i.test(b.name)), a = pick[0] || (fs.length === 1 && !/\.(chart|ini|mid|zip|txt|html?|png|jpe?g|heic|pdf)$/i.test(fs[0].name) && !/^image\//.test(fs[0].type) ? fs[0] : undefined), it = fs.find(f => /\.ini$/i.test(f.name));
     if (ch) { const x = a || song && !isDemo && Object.assign(new File([song.blob], song.name)); if (!x) throw new Error('Pick the .chart and its song file together, or the whole zip.'); await openChart(await ch.text(), x, x.name, fs.filter(f => f !== ch && f !== a && f !== it && !/\.html?$/i.test(f.name)), it ? await it.text() : null); }
     else if (a) await newSong(a, a.name); else throw new Error(fs.some(f => /\.mid$/i.test(f.name)) ? 'This editor reads .chart files, not .mid charts yet.' : 'No song found in that. Try an MP3, OGG, WAV or a chart zip.');
@@ -732,7 +733,8 @@ async function folder(progress) {
   const g = groupsOf(S.d.Expert.n), nps = g.length > 1 ? g.length / Math.max(1, M.sec(g[g.length - 1].t) - M.sec(g[0].t)) : 0, set = { name: title, artist, song_length: Math.round(len() * 1000), diff_guitar: Math.max(0, Math.min(6, Math.round(nps * 1.1))) }; let T = ini && /\[song\]/i.test(ini) ? ini : '[song]\r\ncharter = \r\ngenre = \r\nyear = \r\ndelay = 0\r\n';
   if (S.pad && extras.some(f => /^video\./i.test(f.name))) { const v = +((ini || '').match(/^\s*video_start_time\s*=\s*(-?\d+)/mi) || [])[1] || 0; set.video_start_time = Math.round(v - S.pad * 1000); }
   if (ini) delete set.diff_guitar; for (const [k, v] of Object.entries(set)) { const re = new RegExp('^\\s*' + k + '\\s*=.*$', 'mi'); T = re.test(T) ? T.replace(re, () => `${k} = ${v}`) : T.replace(/\[song\][^\n]*\n/i, m => m + `${k} = ${v}\r\n`); }
-  out.push({ name: dir + '/notes.chart', data: enc.encode(writeChart({ ...S, d: S.d, title, artist }, name)) }, { name: dir + '/song.ini', data: enc.encode(T) }, { name: dir + '/' + name, data }); for (const f of extras) if (!/^song\./i.test(f.name) || !isA(f)) out.push({ name: dir + '/' + f.name, data: new Uint8Array(await f.arrayBuffer()) }); return { dir, zip: makeZip(out) };
+  out.push({ name: dir + '/notes.chart', data: enc.encode(writeChart({ ...S, d: S.d, title, artist }, name)) }, { name: dir + '/song.ini', data: enc.encode(T) }, { name: dir + '/' + name, data }); const road = S.hw && typeof highwayFile === 'function' ? await highwayFile() : null; if (road) out.push({ name: dir + '/' + road.name, data: road.data });
+  for (const f of extras) if ((!/^song\./i.test(f.name) || !isA(f)) && !(road && /^highway\./i.test(f.name))) out.push({ name: dir + '/' + f.name, data: new Uint8Array(await f.arrayBuffer()) }); return { dir, zip: makeZip(out) };
 }
 $('save').onclick = async () => {
   if (!S || !buf) return; if (!Object.values(S.d).some(d => d.n.length)) return say('Add some notes first'); stop(); busy('Packing the song folder', 0);
