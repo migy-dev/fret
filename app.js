@@ -356,7 +356,13 @@ for (const i of ['title', 'artist']) $(i).oninput = () => { S[i] = $(i).value; k
 document.querySelectorAll('button,select,input[type=range],input[type=checkbox]').forEach(b => b.addEventListener(b.tagName === 'BUTTON' ? 'click' : 'change', e => { if (e.detail || b.tagName !== 'BUTTON') b.blur(); }));
 
 // ---------- opening ----------
-async function decode(blob) { const c = new OfflineAudioContext(2, 1, 44100); try { return await c.decodeAudioData(await blob.arrayBuffer()); } catch { throw new Error('This browser could not read the sound in that file. Try an MP3, OGG or WAV.'); } }
+// Some MP3s carry a big cover picture or stray bytes up front that iPhones refuse: find where the sound itself starts.
+function bareMp3(ab) {
+  const u = new Uint8Array(ab); let i = 0; while (u[i] === 73 && u[i + 1] === 68 && u[i + 2] === 51) i += 10 + (u[i + 6] << 21 | u[i + 7] << 14 | u[i + 8] << 7 | u[i + 9]) + (u[i + 5] & 16 ? 10 : 0);
+  const size = p => { if (u[p] !== 255 || (u[p + 1] & 230) !== 226) return 0; const v1 = (u[p + 1] & 24) === 24, br = [0, ...(v1 ? [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320] : [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160])][u[p + 2] >> 4], sr = [44100, 48000, 32000][u[p + 2] >> 2 & 3] / (v1 ? 1 : (u[p + 1] & 24) === 16 ? 2 : 4); return br && sr ? Math.floor((v1 ? 144000 : 72000) * br / sr) + (u[p + 2] >> 1 & 1) : 0; };
+  for (const e = Math.min(u.length - 4, i + 300000); i < e; i++) { const a = size(i), b = a && size(i + a); if (b && size(i + a + b)) return ab.slice(i); } return null;
+}
+async function decode(blob) { const c = new OfflineAudioContext(2, 1, 44100); try { return await c.decodeAudioData(await blob.arrayBuffer()); } catch { try { const x = bareMp3(await blob.arrayBuffer()); if (x) return await c.decodeAudioData(x); } catch { } throw new Error('This browser could not read the sound in that file. Try an MP3, OGG or WAV.'); } }
 function outline(b) { const r = 200, n = Math.ceil(b.duration * r), p = new Float32Array(n), k = b.sampleRate / r, a = b.getChannelData(0), z = b.getChannelData(b.numberOfChannels - 1); let m = 0; for (let i = 0; i < n; i++) { let v = 0; for (let j = Math.floor(i * k), e = Math.min(a.length, Math.floor((i + 1) * k)); j < e; j += 3) v = Math.max(v, Math.abs(a[j] + z[j]) / 2); p[i] = v; m = Math.max(m, v); } if (m) for (let i = 0; i < n; i++) p[i] /= m; return { r, p }; }
 let job = 0;
 async function listen(b, show) {
@@ -384,12 +390,14 @@ async function openChart(txt, ablob, aname, rest, iniT) {
 const isA = f => /^(audio|video)\//.test(f.type) || /\.(mp3|ogg|opus|wav|flac|m4a|aac|mp4|webm|mov|mkv)$/i.test(f.name);
 async function take(list) {
   try { let fs = [...list]; if (!fs.length) return; const z = fs.find(f => /\.zip$/i.test(f.name)); if (z) fs = await readZip(z);
-    const ch = fs.find(f => /\.chart$/i.test(f.name)), pick = fs.filter(isA).sort((a, b) => /^song\./i.test(b.name) - /^song\./i.test(a.name) || /\.(mp4|webm|mov|mkv)$/i.test(a.name) - /\.(mp4|webm|mov|mkv)$/i.test(b.name)), a = pick[0], it = fs.find(f => /\.ini$/i.test(f.name));
+    const ch = fs.find(f => /\.chart$/i.test(f.name)), pick = fs.filter(isA).sort((a, b) => /^song\./i.test(b.name) - /^song\./i.test(a.name) || /\.(mp4|webm|mov|mkv)$/i.test(a.name) - /\.(mp4|webm|mov|mkv)$/i.test(b.name)), a = pick[0] || (fs.length === 1 && !/\.(chart|ini|mid|zip|txt|html?|png|jpe?g|heic|pdf)$/i.test(fs[0].name) && !/^image\//.test(fs[0].type) ? fs[0] : undefined), it = fs.find(f => /\.ini$/i.test(f.name));
     if (ch) { const x = a || song && !isDemo && Object.assign(new File([song.blob], song.name)); if (!x) throw new Error('Pick the .chart and its song file together, or the whole zip.'); await openChart(await ch.text(), x, x.name, fs.filter(f => f !== ch && f !== a && f !== it && !/\.html?$/i.test(f.name)), it ? await it.text() : null); }
     else if (a) await newSong(a, a.name); else throw new Error(fs.some(f => /\.mid$/i.test(f.name)) ? 'This editor reads .chart files, not .mid charts yet.' : 'No song found in that. Try an MP3, OGG, WAV or a chart zip.');
   } catch (e) { busy(null); say(e.message || 'That file could not be opened.', 8000); }
 }
-const anyFile = $('file').accept; $('open').onclick = () => { $('file').accept = anyFile; $('file').click(); }; $('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; take(f); };
+// iPhones and iPads grey out good songs when the list names types they don't know, so touch screens may pick anything.
+const anyFile = $('file').accept, choose = types => { const f = $('file'); f.value = ''; if (navigator.maxTouchPoints > 0) f.removeAttribute('accept'); else f.accept = types; f.click(); };
+$('open').onclick = () => choose(anyFile); $('file').onchange = e => take(e.target.files);
 let depth = 0; addEventListener('dragenter', e => { e.preventDefault(); depth++; $('drop').hidden = false; }); addEventListener('dragover', e => e.preventDefault()); addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('drop').hidden = true; } }); addEventListener('drop', e => { e.preventDefault(); depth = 0; $('drop').hidden = true; take(e.dataTransfer.files); });
 
 // ---------- saving ----------
@@ -438,7 +446,7 @@ function songsUi() {
   const opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; }, seen = {}; $('songs').replaceChildren(...(sid ? [] : [opt('', isDemo ? 'Practice loop' : 'Not saved')]), ...lib.map(e => { const t = e.title + (e.artist ? ' – ' + e.artist : ''), n = seen[t] = (seen[t] || 0) + 1; return opt(e.id, n > 1 ? `${t} (${n})` : t); })); $('songs').value = sid || ''; $('songDel').disabled = !sid; $('songDel').textContent = 'Remove'; sure = 0;
 }
 let sure = 0; $('songs').onchange = () => { const id = $('songs').value; if (id && id !== sid) openSaved(id).catch(e => { say(e.message || 'That song could not be opened.'); songsUi(); }); };
-$('zip').onclick = () => { $('file').accept = '.zip,.chart,.ini,audio/*,.ogg,.opus'; $('file').click(); };
+$('zip').onclick = () => choose('.zip,.chart,.ini,audio/*,.ogg,.opus');
 $('songDel').onclick = async () => {
   if (!sid) return; if (Date.now() - sure > 5000) { sure = Date.now(); $('songDel').textContent = 'Really remove?'; say(`Press again to remove “${S.title || 'Untitled'}” and all its charts from this browser. This can’t be undone.`, 5000); setTimeout(() => { if (sure && Date.now() - sure >= 5000) songsUi(); }, 5100); return; }
   const id = sid, t = S.title || 'Untitled'; stop(); clearTimeout(kT); kT = 0; sid = null; lib = lib.filter(e => e.id !== id); put('lib', lib); try { const o = db.transaction('k', 'readwrite').objectStore('k'); o.delete('p:' + id); o.delete('s:' + id); } catch { }
