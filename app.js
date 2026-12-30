@@ -37,16 +37,38 @@ const busy = (m, p) => { $('busy').hidden = m == null; if (m != null) { $('busyT
 // ---------- playback ----------
 let ac = null, src = null, gS, gC, t0 = 0, s0 = 0, rate = 1, nextG = 0, markTo = 0, clickBuf;
 function audio() { if (!ac) { try { navigator.audioSession.type = 'playback'; } catch { } /* iPad: play even with the mute switch on */ ac = new AudioContext(); gS = ac.createGain(); gC = ac.createGain(); gS.connect(ac.destination); gC.connect(ac.destination); clickBuf = ac.createBuffer(1, 1800, 44100); const d = clickBuf.getChannelData(0); for (let i = 0; i < 1800; i++) d[i] = Math.sin(i * 0.26) * Math.exp(-i / 260) * 0.9; levels(); } return ac; }
+// iPhones and iPads: sound only unlocks inside a finished tap, the silent switch mutes it unless a normal audio player is also running,
+// and after a call or a trip to another app the old audio engine can stay dead.
+const touch = navigator.maxTouchPoints > 0; let quiet = null, stale = true;
+function hush(on) {
+  if (!touch) return; if (!on) { if (quiet) quiet.pause(); return; }
+  if (!quiet) { const n = 4000, b = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0))); w(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 16000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 2, true); quiet = new Audio(URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }))); quiet.loop = true; quiet.setAttribute('playsinline', ''); }
+  if (quiet.paused) quiet.play().catch(() => { });
+}
+let wants = false; // someone pressed play and is waiting for sound
+function wake() { if (!touch) return; audio(); if (ac.state !== 'running') ac.resume().catch(() => { }); if (wants || src || cal) hush(true); }
+for (const e of ['touchend', 'click']) document.addEventListener(e, wake, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) { stale = true; if (touch) { stop(); hush(false); } } });
+const nap = ms => new Promise(r => setTimeout(r, ms));
+async function ready() {
+  audio(); wants = true; hush(true);
+  try {
+    const go = async () => { ac.resume().catch(() => { }); for (let i = 0; i < 60 && ac.state !== 'running'; i++) await nap(20); return ac.state === 'running'; };
+    if (ac.state !== 'running' && !await go()) { say('Your device is holding the sound back. Press Play once more.'); return false; }
+    if (touch && stale) { const t = ac.currentTime; await nap(150); if (ac.currentTime === t) { try { ac.close(); } catch { } ac = null; audio(); if (!await go()) { say('The sound had to restart. Press Play once more.'); return false; } } stale = false; }
+    return true;
+  } finally { wants = false; }
+}
 function levels() { if (gS) { gS.gain.value = ($('vol').value / 100) ** 1.6; gC.gain.value = ($('clap').value / 100) ** 1.6; } }
 let lag = 0; try { lag = clampLag(+localStorage.getItem('fret-lag') || 0); } catch { } // extra delay of this device's headphones, in seconds
 function clampLag(x) { return Math.max(-.15, Math.min(.6, x)); }
 const heard = () => s0 + Math.max(0, ac.currentTime - t0 - (ac.outputLatency || 0) - lag) * rate;
 async function play() {
-  if (!buf || src) return; audio(); await ac.resume(); if (src) return; if (now >= len() - 0.05) now = 0; rate = +$('speed').value; src = ac.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate; src.connect(gS);
+  if (!buf || src || wants) return; if (!await ready()) { hush(false); return; } if (src || !buf) return; if (now >= len() - 0.05) now = 0; rate = +$('speed').value; src = ac.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate; src.connect(gS);
   t0 = ac.currentTime + 0.06; s0 = now; const o = now - S.pad; if (o < 0) src.start(t0 - o / rate); else src.start(t0, o);
   nextG = groups.findIndex(g => g.s >= now - 0.002); if (nextG < 0) nextG = groups.length; markTo = now - 0.002; pass = []; $('play').textContent = 'Pause'; tapUi(); loop();
 }
-function stop() { if (!src) return; now = Math.min(len(), heard()); try { src.stop(); } catch { } src = null; $('play').textContent = 'Play'; for (const k in liveKeys) endLive(k); for (const k in tapping) endTap(k); const got = pass.filter(k => marks().includes(k)); pass = []; if (got.length) sel = new Set(got); ui(); draw(); }
+function stop() { if (!src) return; hush(false); now = Math.min(len(), heard()); try { src.stop(); } catch { } src = null; $('play').textContent = 'Play'; for (const k in liveKeys) endLive(k); for (const k in tapping) endTap(k); const got = pass.filter(k => marks().includes(k)); pass = []; if (got.length) sel = new Set(got); ui(); draw(); }
 function seek(s) { const on = !!src; if (on) stop(); now = Math.max(0, Math.min(len(), s)); if (on) play(); else { if (M && document.activeElement !== $('bpm')) $('bpm').value = M.bpm(M.tick(now)); draw(); } }
 function loop() {
   if (!src) return; now = heard(); const at = s0 + (ac.currentTime - t0) * rate;
@@ -249,12 +271,12 @@ $('tapGo').onclick = () => { const lv = $('tapLv').value, d = diff; stop(); setT
 // ---------- headphone delay: tap along with clicks to measure it ----------
 let cal = null;
 $('calOpen').onclick = async () => { stop(); $('cal').hidden = false; $('calT').textContent = 'Put your headphones on, press Start, then tap the big button with every click.'; calBtn('Start'); };
-const calBtn = t => $('calTap').textContent = t, calEnd = () => { if (cal) { cal.nodes.forEach(n => { try { n.stop(); } catch { } }); clearTimeout(cal.to); } cal = null; };
+const calBtn = t => $('calTap').textContent = t, calEnd = () => { if (cal) { cal.nodes.forEach(n => { try { n.stop(); } catch { } }); clearTimeout(cal.to); if (!src) hush(false); } cal = null; };
 $('calTap').addEventListener('pointerdown', () => { if (cal && cal.on) { cal.hits.push(ac.currentTime - (ac.outputLatency || 0)); $('calT').textContent = `${cal.hits.length} taps`; } });
 $('calTap').addEventListener('click', async () => {
-  if (cal) return; cal = { on: false, hits: [], nodes: [] }; audio(); await ac.resume(); if (!cal) return; const t = ac.currentTime + .8, P = .7, N = 14, g = ac.createGain(); g.gain.value = .9; g.connect(ac.destination); cal.on = true; cal.t = t; calBtn('Tap'); $('calT').textContent = 'Listen for the click, then tap along.';
+  if (cal) return; cal = { on: false, hits: [], nodes: [] }; if (!await ready()) { cal = null; return; } if (!cal) return; const t = ac.currentTime + .8, P = .7, N = 14, g = ac.createGain(); g.gain.value = .9; g.connect(ac.destination); cal.on = true; cal.t = t; calBtn('Tap'); $('calT').textContent = 'Listen for the click, then tap along.';
   for (let i = 0; i < N; i++) { const c = ac.createBufferSource(); c.buffer = clickBuf; c.connect(g); c.start(t + i * P); cal.nodes.push(c); }
-  cal.to = setTimeout(() => { const d = cal.hits.map(h => { const k = Math.round((h - t - .2) / P); return [k, h - t - k * P]; }).filter(x => x[0] >= 3 && x[0] < N).map(x => x[1]).sort((a, b) => a - b); cal = null; calBtn('Try again');
+  cal.to = setTimeout(() => { const d = cal.hits.map(h => { const k = Math.round((h - t - .2) / P); return [k, h - t - k * P]; }).filter(x => x[0] >= 3 && x[0] < N).map(x => x[1]).sort((a, b) => a - b); cal = null; hush(false); calBtn('Try again');
     const m = d[d.length >> 1]; if (d.length < 6 || d[Math.floor(d.length * .8)] - d[Math.floor(d.length * .2)] > .13) { $('calT').textContent = 'Those taps were too uneven to measure. Try once more, one tap per click.'; return; }
     lag = clampLag(m); try { localStorage.setItem('fret-lag', lag); } catch { } $('calT').textContent = `Done. Taps are now adjusted by ${Math.round(lag * 1000)} ms on this device.`; calUi(); }, (.8 + N * P + .7) * 1000);
 });
