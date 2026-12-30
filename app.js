@@ -483,6 +483,9 @@ $('songDel').onclick = async () => {
 };
 addEventListener('pagehide', () => { if (kT) keepNow(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && kT) keepNow(); });
 
+// phones: the board fills exactly what the top and bottom bars leave free, so the line you play on is never covered
+const fit = () => { $('stage').style.height = innerWidth < 680 && !tapMode ? Math.max(290, innerHeight - document.querySelector('header').offsetHeight - document.querySelector('footer').offsetHeight) + 'px' : ''; };
+addEventListener('resize', fit); { const ro = new ResizeObserver(fit); ro.observe(document.querySelector('header')); ro.observe(document.querySelector('footer')); } fit();
 new ResizeObserver(size).observe($('stage')); document.fonts && document.fonts.ready.then(() => { if (S) { drawOverview(); draw(); } });
 (async () => {
   size(); await idb; if (db) { const y = await get('styles'); if (y) styles = y; await loadLib(); if (job) return; const last = await get('last'), id = lib.some(e => e.id === last) ? last : lib.length ? lib[lib.length - 1].id : null; if (id) try { await openSaved(id, true); return; } catch { job = 0; } }
