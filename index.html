@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Fret chart maker</title>
+<meta name="description" content="Make and edit Clone Hero charts in the browser.">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Fret"><meta name="theme-color" content="#4a151b">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;700&family=Saira:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#1a1110;--panel:#4a151b;--deep:#34100f;--ink:#f6ede2;--dim:#cfaea4;--line:#75343a;--hot:#ffd23c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Saira,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2{font-family:"Saira Condensed",Saira,sans-serif;line-height:1.05;margin:0}
+button,input,select{font:inherit;color:inherit}
+button,select,input[type=text],input[type=number]{min-height:38px;border:1px solid var(--line);border-radius:7px;background:var(--deep);padding:0 11px}
+button{cursor:pointer;white-space:nowrap}button:hover:not(:disabled){border-color:var(--dim)}button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true],button[aria-selected=true]{background:var(--ink);color:#2a0c0e;border-color:var(--ink);font-weight:600}
+.main{background:var(--hot);color:#2a0c0e;border-color:var(--hot);font-weight:600}
+:focus-visible{outline:3px solid var(--hot);outline-offset:1px}input[type=range]{accent-color:var(--hot);width:100%;margin:0}
+input[type=checkbox]{accent-color:var(--hot);width:18px;height:18px;margin:0}
+@media (pointer:coarse){button,select,input[type=text],input[type=number]{min-height:44px;font-size:16px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#app{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 288px;height:100dvh;min-height:560px}
+header{grid-column:1/-1;display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--panel)}
+header h1{font-size:25px;margin-right:6px}header input{flex:1 1 120px;max-width:220px;text-overflow:ellipsis}header .sp{flex:1}
+#stage{position:relative;overflow:hidden;background:var(--bg);touch-action:none}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+#busy,#drop{position:absolute;inset:0;display:grid;place-content:center;gap:12px;text-align:center;background:#1a1110e6;font-size:20px;padding:20px}
+#busy progress{width:min(320px,70vw);height:12px;accent-color:var(--hot);margin:auto}
+#drop{border:4px dashed var(--hot);pointer-events:none;font:700 32px "Saira Condensed",sans-serif}[hidden]{display:none!important}
+#pad{position:absolute;right:8px;bottom:12px;height:min(300px,52%);padding:8px;white-space:normal;border:0;border-radius:16px;background:var(--ink);color:#2a0c0e;font:700 27px/1.05 "Saira Condensed",sans-serif;box-shadow:0 9px 0 #a88f80;touch-action:none;user-select:none;-webkit-user-select:none}#pad.on{transform:translateY(7px);box-shadow:0 2px 0 #a88f80;background:var(--hot)}
+</style>
+<div id="app">
+<header><h1>Fret</h1>
+<input type="text" id="title" aria-label="Song title" placeholder="Song title"><input type="text" id="artist" aria-label="Artist" placeholder="Artist"><span class="sp"></span>
+<button id="tapMode">Tap mode</button><button id="open">Add a song</button><button id="save" class="main">Save for Clone Hero</button>
+<input type="file" id="file" hidden multiple accept="audio/*,video/*,.ogg,.opus,.flac,.zip,.chart,.ini"></header>
+<div id="stage"><canvas id="cv" tabindex="0" aria-label="Note highway. Click a lane to add a note, drag up to hold it."></canvas><button id="pad"><span id="padT">Play and tap</span></button>
+<div id="busy" hidden role="status"><span id="busyT">Listening</span><progress id="busyP" max="1" value="0"></progress></div><div id="drop" hidden>Drop your song here</div></div>
+<style>
+aside{background:var(--panel);overflow-y:auto;padding:12px 14px 24px;display:flex;flex-direction:column;gap:16px;grid-row:2/4;grid-column:2}
+aside h2{font-size:20px;margin-bottom:7px}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row+.row{margin-top:7px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}.seg button{padding:0 4px}
+aside label{display:block;margin-top:8px}aside label.ck{display:flex;gap:9px;align-items:center}aside p{margin:6px 0 0;color:var(--dim);font-size:14px}
+.ends{display:flex;justify-content:space-between;color:var(--dim);font-size:13px}aside .full{width:100%;margin-top:9px}
+#pats{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:9px}#from{margin-top:5px}#from button{min-height:30px;border:3px solid transparent}#from button[aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 2px #2a0c0e inset}#tapT{margin:0 0 9px}
+#keys{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:8px 0 0;font-size:14px}#keys dt{font-weight:600}#keys dd{margin:0;color:var(--dim)}
+summary{cursor:pointer;font:700 20px "Saira Condensed",sans-serif;min-height:32px}
+</style>
+<aside>
+<section><h2>Songs</h2><select id="songs" aria-label="Open song" style="width:100%"></select><div class="row" style="margin-top:7px"><button id="zip">Open chart zip</button><button id="songDel">Remove</button></div></section>
+<section><h2>Chart</h2><select id="charts" aria-label="Open chart" style="width:100%"></select><div class="row" style="margin-top:7px"><button id="chartNew">New blank chart</button><button id="chartDel">Delete</button></div></section>
+<section><h2>Difficulty</h2><div class="seg" id="diffs" role="tablist"></div><p id="count"></p><button id="derive" class="full">Rebuild easier ones</button></section>
+<section><h2>Your taps</h2><p id="tapT"></p><span>Start on</span><div class="seg" id="from"></div><div id="pats"></div>
+<div class="row" style="margin-top:7px"><input type="text" id="own" aria-label="Your own pattern" placeholder="Your own: 1 2 3 13" style="flex:1"><button id="ownB">Use</button></div>
+<label class="ck"><input type="checkbox" id="clear" checked>Replace old notes in that part</label>
+<div class="row" style="margin-top:9px"><button id="next">Next tap</button><button id="untap">Remove taps</button></div></section>
+<section><h2>Build every difficulty</h2><div class="row"><label for="lvl" style="margin:0">My rhythm is</label><select id="lvl" style="flex:1"><option>Easy</option><option>Medium</option><option>Hard</option><option selected>Expert</option></select></div>
+<label class="ck"><input type="checkbox" id="extend" checked>Carry it through the rest of the song</label><button id="build" class="full main">Build from my taps</button><p id="buildT"></p></section>
+<section><h2>Use my style</h2><label for="styleSrc" style="margin:0 0 5px">Learn from</label><select id="styleSrc" style="width:100%"></select>
+<button id="restyle" class="full main">Restyle the open chart</button><button id="styleNew" class="full">Chart the whole song my way</button><button id="forget" class="full" hidden>Forget this saved style</button><p id="styleT"></p></section>
+<section><h2>Headphones</h2><button id="calOpen" class="full" style="margin-top:0">Check headphone delay</button><p id="calNow"></p></section>
+<section><h2>Send to another device</h2><textarea id="code" aria-label="Chart code" placeholder="Paste a chart code here" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea><div class="row" style="margin-top:7px"><button id="send">Make code</button><button id="codeCopy" class="main" hidden>Copy</button><button id="receive">Open code</button></div><p>Sends the open chart, not the song. The other device needs the same song file.</p></section>
+<section><h2>Edit notes</h2><div class="seg" id="tools"><button data-tool="draw">Draw</button><button data-tool="select">Select</button><button data-tool="erase">Erase</button></div>
+<div class="row" style="margin-top:7px"><button id="undo">Undo</button><button id="redo">Redo</button><button id="del">Delete</button></div>
+<div class="row"><button id="force" title="Switch between strummed and hammer-on">Strum / HOPO</button><button id="tap" title="Notes you can hit without strumming">No-strum</button><button id="star">Star power</button></div>
+<p id="selT"></p></section>
+<section><h2>Auto-chart</h2><div class="seg" id="follow"><button data-f="both">Both</button><button data-f="melody">Melody</button><button data-f="drums">Drums</button></div>
+<label for="density">Notes</label><input type="range" id="density" min="0" max="100" value="70"><div class="ends"><span>Fewer</span><span>More</span></div>
+<label for="holds">Held notes</label><input type="range" id="holds" min="0" max="2" value="1"><div class="ends"><span>Only long ones</span><span>Lots</span></div>
+<label class="ck"><input type="checkbox" id="taps" checked>Tap drums while holding</label>
+<button id="auto" class="full">Chart it again</button><p>Replaces the notes on every difficulty. Undo brings them back.</p></section>
+<section><h2>Timing</h2><div class="row"><label for="bpm" style="margin:0">BPM</label><input type="number" id="bpm" min="20" max="400" step="0.001" style="width:104px"><button id="half">½×</button><button id="dbl">2×</button></div>
+<div class="row"><button id="beatL">Bar 1 beat earlier</button><button id="beatR">1 later</button></div>
+<div class="row"><button id="early">Notes 5 ms earlier</button><button id="late">Later</button></div><p id="tempoT"></p></section>
+<section><h2>Sections</h2><div class="row"><input type="text" id="secN" aria-label="Section name" placeholder="Chorus" style="flex:1"><button id="secA">Set here</button></div><p>Names the section at the yellow line. Leave it empty to remove one.</p></section>
+<details><summary>Keyboard shortcuts</summary><dl id="keys"><dt>Space</dt><dd>Play or pause</dd><dt>1 to 5</dt><dd>Add a fret at the line. Works while playing; hold for a held note</dd><dt>0</dt><dd>Open note</dd><dt>T</dt><dd>Tap a blank mark while playing</dd><dt>N</dt><dd>Jump to the next tap</dd><dt>↑ ↓</dt><dd>Step through time</dd><dt>← →</dt><dd>Move the selected note across frets</dd><dt>Shift + click</dt><dd>Select more than one note or tap</dd><dt>Shift + drag</dt><dd>Move the selected ones together, or draw a box on empty space</dd><dt>Shift + arrows</dt><dd>Move everything selected</dd><dt>Right-click</dt><dd>Delete a note</dd><dt>Ctrl + C, X, V</dt><dd>Copy, cut, paste at the line</dd><dt>Ctrl + Z, Y</dt><dd>Undo, redo</dd><dt>Ctrl + scroll</dt><dd>Zoom</dd></dl></details>
+</aside>
+<style>
+footer{grid-column:1;background:var(--deep);padding:8px 12px 10px}#ov{width:100%;height:58px;display:block;cursor:pointer;touch-action:none;border-radius:5px}
+.tr{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.tr label{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:14px}.tr input[type=range]{width:78px}
+#play{min-width:84px}#time{font:700 21px "Saira Condensed",sans-serif;font-variant-numeric:tabular-nums;min-width:112px}
+#toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:var(--ink);color:#2a0c0e;padding:11px 16px;border-radius:8px;max-width:min(520px,92vw);font-weight:500;z-index:9}
+@media (max-width:679px){#app{display:block;height:auto}header{flex-wrap:wrap}header .sp{display:none}header input{max-width:none;flex:1 1 30%}header button{flex:1 1 auto;padding:0 8px}#stage{height:62vh;min-height:360px}aside{overflow:visible}footer{position:sticky;bottom:0;z-index:2}}
+#code{width:100%;height:84px;resize:vertical;border:1px solid var(--line);border-radius:7px;background:var(--deep);color:inherit;padding:8px;font:16px/1.3 monospace;user-select:text;-webkit-user-select:text}
+/* tap mode: neck and one huge pad, nothing else */
+.taps header,.taps aside,.taps footer{display:none}#app.taps{display:flex;flex-direction:column;height:100dvh;min-height:0}#app.taps #stage{flex:1;height:auto;min-height:0}
+.taps #pad{right:14px;top:14px;bottom:20px;width:calc(50% - 22px);height:auto;font-size:44px}#tapBar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--panel)}#tapBar button,#tapBar select{min-height:48px;padding:0 16px}#tapN{flex:1 1 120px;font:700 22px/1.1 "Saira Condensed",sans-serif}
+@media (max-width:599px){.taps #pad{left:14px;width:auto;top:46%}}
+#cal{position:fixed;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;background:#1a1110f5;text-align:center;font-size:18px}#cal p{margin:0;max-width:440px}#calTap{width:min(340px,80vw);height:min(260px,40vh);border-radius:20px;background:var(--ink);color:#2a0c0e;font:700 44px "Saira Condensed",sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}#calTap:active{background:var(--hot)}
+button,canvas{-webkit-tap-highlight-color:transparent}@media (max-width:519px){#pad{font-size:20px;padding:4px}}.taps #pad{font-size:44px}body{-webkit-touch-callout:none;-webkit-text-size-adjust:100%}
+</style>
+<div id="tapBar" hidden><span id="tapN"></span><button id="tapStop">Play</button><button id="tapBack">Redo last 5 sec</button><select id="tapLv" aria-label="How hard is your rhythm"><option value="Easy">Easy taps</option><option value="Medium">Medium taps</option><option value="Hard">Hard taps</option><option value="Expert" selected>Expert taps</option></select><button id="tapGo" class="main">Make my chart</button><button id="tapDone">Exit</button></div>
+<footer><div class="tr"><button id="play" class="main">Play</button><span id="time">0:00.0</span>
+<label>Speed <select id="speed"><option value="1">100%</option><option value=".75">75%</option><option value=".5">50%</option><option value=".25">25%</option></select></label>
+<label>Snap <select id="snap"><option value="4">1/4</option><option value="8">1/8</option><option value="12">1/12</option><option value="16" selected>1/16</option><option value="24">1/24</option><option value="32">1/32</option><option value="0">Off</option></select></label>
+<label>Zoom <input type="range" id="zoom" min="90" max="700" value="250"></label><label>Song <input type="range" id="vol" min="0" max="100" value="80"></label><label>Note clicks <input type="range" id="clap" min="0" max="100" value="45"></label></div>
+<canvas id="ov" aria-label="Whole song. Click to jump."></canvas></footer>
+</div><div id="cal" hidden><h2>Headphone check</h2><p id="calT"></p><button id="calTap">Start</button><div class="row"><button id="calZ">Remove adjustment</button><button id="calX">Close</button></div></div><div id="toast" hidden role="status"></div>
+<script src="chart.js"></script><script src="style.js"></script><script src="files.js"></script><script src="app.js"></script>
+</body></html>
